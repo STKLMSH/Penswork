@@ -1,7 +1,7 @@
 import calculator.DefaultCalculatorFactory;
 import model.*;
-import notification.*;
-import repository.InMemoryAppRep;
+import notification.console.ConsoleNotifier;
+import repository.memory.InMemoryAppRep;
 import service.PensAppService;
 import ui.*;
 

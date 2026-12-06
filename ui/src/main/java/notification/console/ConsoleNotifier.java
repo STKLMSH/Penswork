@@ -1,6 +1,7 @@
-package notification;
+package notification.console;
 
 import model.User;
+import notification.Notifier;
 
 public final class ConsoleNotifier implements Notifier {
 
