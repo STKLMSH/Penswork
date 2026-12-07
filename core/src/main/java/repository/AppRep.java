@@ -1,6 +1,5 @@
 package repository;
 
-import model.AppStatus;
 import model.Client;
 import model.PensApp;
 
@@ -18,6 +17,4 @@ public interface AppRep {
     List<PensApp> findAll();
 
     List<PensApp> findByApplicant(Client applicant);
-
-    List<PensApp> findByStatus(AppStatus status);
 }

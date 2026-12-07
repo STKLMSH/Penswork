@@ -43,11 +43,6 @@ public final class InMemoryAppRep implements AppRep {
         return filter(a -> a.getApplicant().equals(applicant));
     }
 
-    @Override
-    public List<PensApp> findByStatus(AppStatus status) {
-        return filter(a -> a.getStatus() == status);
-    }
-
     private List<PensApp> filter(Predicate<PensApp> condition) {
         return storage.values().stream()
                 .filter(condition)
