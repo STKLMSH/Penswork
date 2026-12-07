@@ -6,7 +6,9 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
+import model.metadata.*;
 
+@Card(title = "Трудовая запись")
 public final class EmployRecord {
     private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("dd.MM.yyyy");
 
@@ -56,10 +58,12 @@ public final class EmployRecord {
         return endDate != null ? endDate : LocalDate.now();
     }
 
+    @CardField(label = "Работодатель", order = 1)
     public String getEmployer() {
         return employer;
     }
 
+    @CardField(label = "Должность", order = 2)
     public String getPosition() {
         return position;
     }
@@ -68,10 +72,12 @@ public final class EmployRecord {
         return startDate;
     }
 
+    @CardField(label = "Дата увольнения", order = 3)
     public Optional<LocalDate> getEndDate() {
         return Optional.ofNullable(endDate);
     }
 
+    @CardField(label = "Оклад", order = 4)
     public BigDecimal getMonthlySalary() {
         return monthlySalary;
     }

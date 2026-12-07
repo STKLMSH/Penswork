@@ -1,5 +1,8 @@
 package model;
 
+import model.metadata.Card;
+
+@Card(title = "Клиент")
 public final class Client extends User {
     private final String number;
     private final EmployHistory employHistory = new EmployHistory();

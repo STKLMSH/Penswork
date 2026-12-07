@@ -5,7 +5,9 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Optional;
+import model.metadata.*;
 
+@Card(title = "Пенсионное заявление")
 public final class PensApp {
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm");
 
@@ -80,6 +82,7 @@ public final class PensApp {
         return createdAt;
     }
 
+    @CardField(label = "Статус", order = 1)
     public AppStatus getStatus() {
         return status;
     }
@@ -88,6 +91,7 @@ public final class PensApp {
         return Optional.ofNullable(reviewer);
     }
 
+    @CardField(label = "Пенсия", order = 2)
     public Optional<BigDecimal> getAssignedAmount() {
         return Optional.ofNullable(assignedAmount);
     }
