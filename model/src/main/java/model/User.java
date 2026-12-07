@@ -1,6 +1,7 @@
 package model;
 
 import java.util.Objects;
+import model.metadata.CardField;
 
 public abstract class User {
     private final long id;
@@ -25,9 +26,11 @@ public abstract class User {
         return id;
     }
 
+    @CardField(label = "Логин", order = 2)
     public String getLogin() {
         return login;
     }
+    @CardField(label = "ФИО", order = 1)
     public String getFullName() {
         return fullName;
     }

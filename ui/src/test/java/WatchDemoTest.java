@@ -7,7 +7,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class WatchDemoSystemTest {
+class WatchDemoTest {
     @TempDir
     Path directory;
 
