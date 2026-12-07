@@ -15,7 +15,7 @@ void main() {
     PensAppService service = new PensAppService(
             new InMemoryAppRep(),
             new DefaultCalculatorFactory(),
-            new TextAppNotifications(new ConsoleNotifier()));
+            new TextAppNotifications(new ConsoleNotifier(System.out::println)));
 
     Client client = new Client(1, "@sunboy", "Геннадий Герасимович", "3010160A001PB1");
     client.getEmployHistory().addRecord("ООО тмыв", "Продавец-консультант",
