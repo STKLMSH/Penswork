@@ -7,12 +7,13 @@ import model.AppStatus;
 import model.Client;
 import model.PensApp;
 import model.PensionType;
+import notification.AppNotifications;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import repository.AppRep;
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -22,15 +23,15 @@ import static org.mockito.Mockito.*;
 class PensAppServiceTest {
     private final Client client =
             new Client(1, "test", "Тестовый клиент", "LAB30000000001");
-    private final List<String> notifications = new ArrayList<>();
+    private AppNotifications notifications;
     private AppRep repository;
     private PensAppService service;
 
     @BeforeEach
     void configureService() {
         repository = mock(AppRep.class);
-        service = new PensAppService(repository, new DefaultCalculatorFactory(),
-                (recipient, message) -> notifications.add(message));
+        notifications = mock(AppNotifications.class);
+        service = new PensAppService(repository, new DefaultCalculatorFactory(), notifications);
     }
 
     @Test
@@ -44,8 +45,7 @@ class PensAppServiceTest {
         assertEquals(10L, app.getId());
         assertEquals(AppStatus.QUEUED, app.getStatus());
         assertEquals(PensionType.PREFERENTIAL, app.getPensionType());
-        assertEquals(1, notifications.size());
-        assertTrue(notifications.getFirst().contains("№10"));
+        verify(notifications).submitted(app);
     }
 
     @Test
@@ -56,7 +56,7 @@ class PensAppServiceTest {
         assertThrows(BusinessRuleException.class,
                 () -> service.submit(client, PensionType.PREFERENTIAL));
         verify(repository, never()).save(any(PensApp.class));
-        assertTrue(notifications.isEmpty());
+        verifyNoInteractions(notifications);
     }
 
     @Test
@@ -64,7 +64,7 @@ class PensAppServiceTest {
         assertThrows(BusinessRuleException.class,
                 () -> service.submit(client, PensionType.STANDARD));
         verifyNoInteractions(repository);
-        assertTrue(notifications.isEmpty());
+        verifyNoInteractions(notifications);
     }
 
     @Test

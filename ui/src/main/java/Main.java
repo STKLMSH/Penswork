@@ -4,6 +4,7 @@ import notification.console.ConsoleNotifier;
 import repository.memory.InMemoryAppRep;
 import service.PensAppService;
 import ui.*;
+import notification.text.TextAppNotifications;
 
 import java.util.Scanner;
 import java.time.LocalDate;
@@ -14,7 +15,7 @@ void main() {
     PensAppService service = new PensAppService(
             new InMemoryAppRep(),
             new DefaultCalculatorFactory(),
-            new ConsoleNotifier());
+            new TextAppNotifications(new ConsoleNotifier()));
 
     Client client = new Client(1, "@sunboy", "Геннадий Герасимович", "3010160A001PB1");
     client.getEmployHistory().addRecord("ООО тмыв", "Продавец-консультант",
