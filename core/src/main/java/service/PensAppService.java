@@ -8,20 +8,21 @@ import model.Admin;
 import model.Client;
 import model.PensApp;
 import model.PensionType;
-import notification.Notifier;
+import notification.AppNotifications;
 import repository.AppRep;
 
 import java.util.List;
+import java.util.Objects;
 
 public final class PensAppService {
     private final AppRep repository;
     private final CalculatorFactory calculatorFactory;
-    private final Notifier notifier;
+    private final AppNotifications notifications;
 
-    public PensAppService(AppRep repository, CalculatorFactory calculatorFactory, Notifier notifier) {
+    public PensAppService(AppRep repository, CalculatorFactory calculatorFactory, AppNotifications notifications) {
         this.repository = repository;
         this.calculatorFactory = calculatorFactory;
-        this.notifier = notifier;
+        this.notifications = Objects.requireNonNull(notifications);
     }
 
     public PensForecast forecast(Client client, PensionType type) {
@@ -38,7 +39,7 @@ public final class PensAppService {
             throw new BusinessRuleException("Уже рассматривается другое заявление");
         }
         PensApp app = repository.save(new PensApp(repository.nextId(), client, type));
-        notifier.notify(client, "Заявление №" + app.getId() + " принято и поставлено в очередь");
+        notifications.submitted(app);
         return app;
     }
 
@@ -46,8 +47,7 @@ public final class PensAppService {
         PensApp app = get(appId);
         app.startReview(admin);
         repository.save(app);
-        notifier.notify(app.getApplicant(),
-                "Заявление №" + appId + " взято на проверку");
+        notifications.reviewStarted(app);
         return app;
     }
 
@@ -61,8 +61,7 @@ public final class PensAppService {
         }
         app.approve(forecast.monthlyAmount());
         repository.save(app);
-        notifier.notify(app.getApplicant(), "Заявление №" + appId
-            + " одобрено, размер пенсии: " + forecast.monthlyAmount().toPlainString() + " BYN");
+        notifications.approved(app);
         return app;
     }
 
@@ -70,8 +69,7 @@ public final class PensAppService {
         PensApp app = get(appId);
         app.reject(reason);
         repository.save(app);
-        notifier.notify(app.getApplicant(),
-            "Заявление №" + appId + " отклонено: " + reason.trim());
+        notifications.rejected(app);
         return app;
     }
 
@@ -79,8 +77,7 @@ public final class PensAppService {
         PensApp app = get(appId);
         app.close();
         repository.save(app);
-        notifier.notify(app.getApplicant(),
-                "Заявление №" + appId + " закрыто");
+        notifications.closed(app);
         return app;
     }
 
