@@ -5,6 +5,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Optional;
+import java.util.Objects;
 import model.metadata.*;
 
 @Card(title = "Пенсионное заявление")
@@ -21,6 +22,11 @@ public final class PensApp {
     private String rejectionReason;
 
     public PensApp(long id, Client applicant, PensionType pensionType) {
+        this(id, applicant, pensionType, LocalDateTime.now());
+    }
+
+    private PensApp(long id, Client applicant, PensionType pensionType,
+                    LocalDateTime createdAt) {
         if (applicant == null) {
             throw new IllegalArgumentException("Не указан заявитель!");
         }
@@ -30,7 +36,18 @@ public final class PensApp {
         this.id = id;
         this.applicant = applicant;
         this.pensionType = pensionType;
-        this.createdAt = LocalDateTime.now();
+        this.createdAt = Objects.requireNonNull(createdAt);
+    }
+
+    public static PensApp restore(long id, Client applicant, PensionType pensionType,
+                                  LocalDateTime createdAt, AppStatus status, Admin reviewer,
+                                  BigDecimal amount, String reason) {
+        var app = new PensApp(id, applicant, pensionType, createdAt);
+        app.status = Objects.requireNonNull(status);
+        app.reviewer = reviewer;
+        app.assignedAmount = amount;
+        app.rejectionReason = reason;
+        return app;
     }
 
     public void startReview(Admin admin) {
