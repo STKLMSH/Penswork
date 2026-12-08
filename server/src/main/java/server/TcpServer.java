@@ -110,7 +110,7 @@ final class TcpServer implements AutoCloseable {
             try {
                 return handler.handle(json.readValue(frame, Request.class));
             } catch (JsonProcessingException e) {
-                return Response.error("BAD_REQUEST", "Проверь JSON и значения полей");
+                return Response.error("BAD_REQUEST", "Проверьте JSON и значения полей");
             } catch (IOException | RuntimeException e) {
                 LOG.log(System.Logger.Level.ERROR, "Ошибка обработки запроса", e);
                 return Response.error("INTERNAL_ERROR", "Сервер не смог обработать запрос");

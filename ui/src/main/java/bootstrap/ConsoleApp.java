@@ -53,7 +53,7 @@ public final class ConsoleApp {
     private static String required(String key) {
         String value = System.getenv(key);
         if (value == null || value.isBlank()) {
-            throw new IllegalStateException("Задай переменную " + key);
+            throw new IllegalStateException("Задайте переменную " + key);
         }
         return value;
     }

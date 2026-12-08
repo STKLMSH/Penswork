@@ -35,7 +35,7 @@ final class RequestHandler {
 
     private Response forecast(PensionType type) {
         if (type == null) {
-            return Response.error("BAD_REQUEST", "Укажи вид пенсии в поле pensionType");
+            return Response.error("BAD_REQUEST", "Укажите вид пенсии в поле pensionType");
         }
         return Response.ok(service.forecast(clientLoader.get(), type));
     }
