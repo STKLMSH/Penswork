@@ -46,25 +46,20 @@ class TcpServerTest {
     void closesConnectionAfterAnOversizedMessage() throws IOException {
         try (var acceptor = Executors.newSingleThreadExecutor();
              var server = new TcpServer(0, handler());
-             var first = connect(server); var second = connect(server);
              var client = connect(server)) {
             acceptor.submit(() -> {
                 server.serve();
                 return null;
             });
-            var firstInput = input(first);
-            var secondInput = input(second);
 
-            send(first, "{\"action\":\"PING\"}");
-            assertTrue(firstInput.readLine().contains("\"data\":\"PONG\""));
+            var input = input(client);
+            byte[] oversizedMessage = " ".repeat(16 * 1024 + 1)
+                    .getBytes(StandardCharsets.UTF_8);
+            client.getOutputStream().write(oversizedMessage);
 
-            send(second, "{\"action\":\"PING\"}");
-            assertTrue(secondInput.readLine().contains("\"data\":\"PONG\""));
-
-            send(first, "{\"action\":");
-            assertTrue(firstInput.readLine().contains("\"code\":\"BAD_REQUEST\""));
-            send(first, "{\"action\":\"APPLICATIONS\"}");
-            assertTrue(firstInput.readLine().contains("\"data\":[]"));
+            String response = input.readLine();
+            assertTrue(response != null && response.contains("\"code\":\"BAD_REQUEST\""));
+            assertNull(input.readLine());
         }
     }
 
