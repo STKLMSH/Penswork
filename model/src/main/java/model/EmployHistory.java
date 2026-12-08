@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Consumer;
 
 public final class EmployHistory {
     private final List<EmployRecord> records = new ArrayList<>();
@@ -16,6 +17,12 @@ public final class EmployHistory {
     public EmployRecord addRecord(String employer, String position,
                                   LocalDate startDate, LocalDate endDate,
                                   BigDecimal monthlySalary) {
+        return addRecord(employer, position, startDate, endDate, monthlySalary, record -> {});
+    }
+
+    public EmployRecord addRecord(String employer, String position,
+                                  LocalDate startDate, LocalDate endDate,
+                                  BigDecimal monthlySalary, Consumer<EmployRecord> store) {
         EmployRecord record = new EmployRecord(employer, position, startDate, endDate, monthlySalary);
         records.stream()
                 .filter(record::overlaps)
@@ -23,6 +30,7 @@ public final class EmployHistory {
                 .ifPresent(existing -> {
                     throw new IllegalArgumentException("Период пересекается с записью: " + existing);
                 });
+        store.accept(record);
         records.add(record);
         records.sort((a, b) -> a.getStartDate().compareTo(b.getStartDate()));
         return record;

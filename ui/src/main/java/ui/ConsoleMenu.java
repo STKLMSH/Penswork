@@ -9,6 +9,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.function.Consumer;
 
 public final class ConsoleMenu {
     private final PensAppService service;
@@ -16,14 +17,21 @@ public final class ConsoleMenu {
     private final Admin admin;
     private final InputReader input;
     private final PrintStream out;
+    private final Consumer<EmployRecord> employmentStore;
 
     public ConsoleMenu(PensAppService service, Client client, Admin admin,
                        InputReader input, PrintStream out) {
+        this(service, client, admin, input, out, record -> {});
+    }
+
+    public ConsoleMenu(PensAppService service, Client client, Admin admin,
+                       InputReader input, PrintStream out, Consumer<EmployRecord> employmentStore) {
         this.service = service;
         this.client = client;
         this.admin = admin;
         this.input = input;
         this.out = out;
+        this.employmentStore = employmentStore;
     }
 
     public void run() {
@@ -107,8 +115,9 @@ public final class ConsoleMenu {
         String position = input.readNonBlank("Должность: ");
         LocalDate start = input.readDate("Дата приема: ");
         LocalDate end = input.readOptionalDate("Дата увольнения: ");
-        BigDecimal salary = input.readPositiveMoney("Среднемесячный заработок: ");
-        EmployRecord record = client.getEmployHistory().addRecord(employer, position, start, end, salary);
+        BigDecimal salary = input.readPositiveMoney("Средний заработок за месяц: ");
+        EmployRecord record = client.getEmployHistory().addRecord(
+                employer, position, start, end, salary, employmentStore);
         out.println("Добавлено: " + record);
     }
 
