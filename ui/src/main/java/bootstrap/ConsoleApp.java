@@ -12,6 +12,7 @@ import repository.memory.InMemoryAppRep;
 import service.PensAppService;
 import ui.ConsoleMenu;
 import ui.InputReader;
+import repository.hibernate.*;
 
 import java.io.InputStream;
 import java.io.PrintStream;
@@ -23,24 +24,26 @@ public final class ConsoleApp {
     private ConsoleApp() {
     }
 
-    public static ConsoleMenu create(InputStream in, PrintStream out, Charset charset) {
+    public static void run(InputStream in, PrintStream out, Charset charset) {
         String url = System.getenv("PENSWORK_DB_URL");
-        AppRep repository;
-        DemoUsers users;
-        Consumer<EmployRecord> employmentStore;
         if (url == null || url.isBlank()) {
-            repository = new InMemoryAppRep();
-            users = DemoUsers.create();
-            employmentStore = record -> {};
+            create(in, out, charset, new InMemoryAppRep(), DemoUsers.create(), record -> {}).run();
+            return;
         }
-        else {
-            var database = new Database(url, required("PENSWORK_DB_USER"),
-                    required("PENSWORK_DB_PASSWORD"));
-            var people = new JdbcPeople(database);
-            users = new DemoUsers(people.loadClient(1), people.loadAdmin(100));
-            repository = new JdbcAppRep(database);
-            employmentStore = record -> people.addEmployment(users.client(), record);
+
+        var database = new Database(url, required("PENSWORK_DB_USER"),
+                required("PENSWORK_DB_PASSWORD"));
+        var people = new JdbcPeople(database);
+        var users = new DemoUsers(people.loadClient(1), people.loadAdmin(100));
+        try (var sessions = HibernateSessions.open(database)) {
+            create(in, out, charset, new HibernateAppRep(sessions), users,
+                    record -> people.addEmployment(users.client(), record)).run();
         }
+    }
+
+    private static ConsoleMenu create(InputStream in, PrintStream out, Charset charset,
+                                      AppRep repository, DemoUsers users,
+                                      Consumer<EmployRecord> employmentStore) {
         var notifier = new ConsoleNotifier(out::println);
         var notifications = new TextAppNotifications(notifier);
         var service = new PensAppService(repository, new DefaultCalculatorFactory(), notifications);

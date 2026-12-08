@@ -33,7 +33,7 @@ public final class JdbcPeople {
         }
     }
 
-    static Client readClient(Connection connection, long id) throws SQLException {
+    public static Client readClient(Connection connection, long id) throws SQLException {
         var sql = """
                     SELECT u.login, u.full_name, p.personal_number
                     FROM users u JOIN client_profiles p ON p.user_id = u.id
@@ -67,7 +67,7 @@ public final class JdbcPeople {
         return client;
     }
 
-    static Admin readAdmin(Connection connection, long id) throws SQLException {
+    public static Admin readAdmin(Connection connection, long id) throws SQLException {
         try (var query = connection.prepareStatement("""
                 SELECT login, full_name FROM users WHERE id = ? AND role_code = 'ADMIN'
                 """)) {
