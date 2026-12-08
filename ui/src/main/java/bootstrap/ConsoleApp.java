@@ -6,7 +6,6 @@ import notification.console.ConsoleNotifier;
 import notification.text.TextAppNotifications;
 import repository.AppRep;
 import repository.jdbc.Database;
-import repository.jdbc.JdbcAppRep;
 import repository.jdbc.JdbcPeople;
 import repository.memory.InMemoryAppRep;
 import service.PensAppService;
