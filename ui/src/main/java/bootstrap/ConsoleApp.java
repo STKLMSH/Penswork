@@ -6,7 +6,6 @@ import notification.console.ConsoleNotifier;
 import notification.text.TextAppNotifications;
 import repository.AppRep;
 import repository.jdbc.Database;
-import repository.jdbc.JdbcAppRep;
 import repository.jdbc.JdbcPeople;
 import repository.memory.InMemoryAppRep;
 import service.PensAppService;
@@ -54,7 +53,7 @@ public final class ConsoleApp {
     private static String required(String key) {
         String value = System.getenv(key);
         if (value == null || value.isBlank()) {
-            throw new IllegalStateException("Задай переменную " + key);
+            throw new IllegalStateException("Задайте переменную " + key);
         }
         return value;
     }

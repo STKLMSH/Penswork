@@ -15,6 +15,7 @@
         <module>core</module>
         <module>data</module>
         <module>ui</module>
+        <module>server</module>
     </modules>
 
     <properties>
