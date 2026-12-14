@@ -2,7 +2,8 @@ package model;
 
 public enum Role {
     CLIENT("Пользователь"),
-    ADMIN("Администратор");
+    ADMIN("Администратор"),
+    EMPLOYER("Работодатель");
 
     private final String title;
 

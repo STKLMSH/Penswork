@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import server.RequestHandler.Request;
 import server.RequestHandler.Response;
+import server.RequestHandler.Session;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
@@ -76,9 +77,10 @@ final class TcpServer implements AutoCloseable {
         try (client; var input = new BufferedInputStream(client.getInputStream());
              var output = client.getOutputStream()) {
             client.setSoTimeout(CLIENT_TIMEOUT_MS);
+            var session = new Session();
             try {
                 for (byte[] frame; (frame = readFrame(input)) != null; ) {
-                    write(output, reply(frame));
+                    write(output, reply(frame, session));
                 }
             } catch (FrameTooLarge e) {
                 write(output, Response.error("BAD_REQUEST", "Запрос превышает 16 КиБ"));
@@ -106,9 +108,9 @@ final class TcpServer implements AutoCloseable {
         return null;
     }
 
-        private Response reply ( byte[] frame){
+        private Response reply ( byte[] frame, Session session){
             try {
-                return handler.handle(json.readValue(frame, Request.class));
+                return handler.handle(json.readValue(frame, Request.class), session);
             } catch (JsonProcessingException e) {
                 return Response.error("BAD_REQUEST", "Проверьте JSON и значения полей");
             } catch (IOException | RuntimeException e) {

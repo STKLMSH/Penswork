@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.Optional;
 import java.util.concurrent.Executors;
 
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -37,7 +38,7 @@ class TcpServerTest {
             send(first, "{\"action\":");
             assertTrue(firstInput.readLine().contains("\"code\":\"BAD_REQUEST\""));
             send(first, "{\"action\":\"APPLICATIONS\"}");
-            assertTrue(firstInput.readLine().contains("\"data\":[]"));
+            assertTrue(firstInput.readLine().contains("\"code\":\"AUTH_REQUIRED\""));
         }
     }
 
@@ -68,7 +69,7 @@ class TcpServerTest {
         var service = new PensAppService(new InMemoryAppRep(), new DefaultCalculatorFactory(),
                 new TextAppNotifications((recipient, message) -> {
                 }));
-        return new RequestHandler(service, () -> client);
+        return new RequestHandler(service, login -> Optional.empty(), id -> client);
     }
 
     private Socket connect (TcpServer server) throws IOException {
