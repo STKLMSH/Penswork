@@ -7,6 +7,8 @@ import repository.hibernate.HibernateSessions;
 import repository.jdbc.Database;
 import repository.jdbc.JdbcAccounts;
 import repository.jdbc.JdbcPeople;
+import repository.jdbc.JdbcPensionNotices;
+import repository.jdbc.JdbcVacancies;
 import service.PensAppService;
 
 import java.io.IOException;
@@ -22,11 +24,16 @@ public final class ServerMain {
         var database = database();
         var accounts = new JdbcAccounts(database);
         var people = new JdbcPeople(database);
-        try (var sessions = HibernateSessions.open(database)) {
+        var notices = new JdbcPensionNotices(database);
+        String brokers = System.getenv().getOrDefault("PENSWORK_KAFKA_BOOTSTRAP", "").strip();
+        try (var sessions = HibernateSessions.open(database);
+             var kafka = new KafkaPensionNotices(brokers, notices)) {
             var notifications = new TextAppNotifications((client, text) -> System.out.println(text));
             var service = new PensAppService(new HibernateAppRep(sessions),
                     new DefaultCalculatorFactory(), notifications);
-            var handler = new RequestHandler(service, accounts::findByLogin, people::loadClient);
+            var handler = new RequestHandler(service, accounts::findByEmail, people::loadClient,
+                    accounts, people, new JdbcVacancies(database),
+                    userId -> notices.forApplicant(userId, !brokers.isEmpty()));
             try (var server = new TcpServer(port, handler)) {
                 System.out.printf("Penswork TCP запущен на %s:%d%n", TcpServer.HOST, server.port());
                 server.serve();
