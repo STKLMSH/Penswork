@@ -1,5 +1,6 @@
 package ui.swing;
 
+import javax.swing.AbstractButton;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JComponent;
@@ -12,6 +13,7 @@ import javax.swing.SwingConstants;
 import javax.swing.border.Border;
 import javax.swing.border.TitledBorder;
 import javax.swing.plaf.basic.BasicButtonUI;
+import javax.swing.plaf.basic.BasicGraphicsUtils;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.awt.Color;
@@ -24,6 +26,7 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
 import java.awt.LayoutManager;
+import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.font.TextAttribute;
 import java.io.IOException;
@@ -39,6 +42,9 @@ final class SwingStyle {
     static final Color PROBLEM = new Color(0xA1272E);
     static final Color SUCCESS = new Color(0x17643B);
     static final Color INTERMEDIATE = new Color(0x795C00);
+    private static final Color DISABLED_BACKGROUND = new Color(0xEEF0F0);
+    private static final Color DISABLED_BORDER = new Color(0xDCE2E2);
+    private static final Color DISABLED_TEXT = new Color(0x5D6A6D);
     private static Font baseFont = new Font(Font.DIALOG, Font.PLAIN, 16);
     private static final int RADIUS = 8;
 
@@ -115,17 +121,23 @@ final class SwingStyle {
         var button = flatButton(text);
         button.setBackground(primary ? PRIMARY : Color.WHITE);
         button.setForeground(primary ? Color.WHITE : TEXT);
-        button.setBorder(buttonBorder(primary ? PRIMARY : BORDER));
+        var normalBorder = buttonBorder(primary ? PRIMARY : BORDER);
+        var focusBorder = buttonBorder(primary ? TEXT : PRIMARY);
+        var disabledBorder = buttonBorder(DISABLED_BORDER);
+        Runnable updateBorder = () -> button.setBorder(!button.isEnabled() ? disabledBorder
+                : button.isFocusOwner() ? focusBorder : normalBorder);
+        updateBorder.run();
         button.setPreferredSize(new Dimension(button.getPreferredSize().width, 52));
+        button.addPropertyChangeListener("enabled", event -> updateBorder.run());
         button.addFocusListener(new FocusAdapter() {
             @Override
             public void focusGained(FocusEvent event) {
-                button.setBorder(buttonBorder(primary ? TEXT : PRIMARY));
+                updateBorder.run();
             }
 
             @Override
             public void focusLost(FocusEvent event) {
-                button.setBorder(buttonBorder(primary ? PRIMARY : BORDER));
+                updateBorder.run();
             }
         });
         return button;
@@ -145,10 +157,21 @@ final class SwingStyle {
     }
 
     private static JButton flatButton(String text) {
-        var button = new JButton(text);
-        button.setUI(new BasicButtonUI());
+        var button = new JButton(text) {
+            @Override
+            public Dimension getPreferredSize() {
+                var preferred = super.getPreferredSize();
+                var ui = getUI();
+                var natural = ui == null ? null : ui.getPreferredSize(this);
+                if (natural == null) return preferred;
+                // Allow a few pixels for fractional glyph metrics at different display scales.
+                return new Dimension(Math.max(preferred.width, natural.width + 4),
+                        Math.max(preferred.height, natural.height));
+            }
+        };
+        button.setUI(new FlatButtonUI());
         button.setOpaque(true);
-        button.setFont(font(16, Font.BOLD));
+        button.setFont(font(14, Font.BOLD));
         button.setFocusPainted(false);
         button.setRolloverEnabled(true);
         return button;
@@ -160,14 +183,42 @@ final class SwingStyle {
     }
 
     static JButton link(String text, Color color) {
-        var button = new JButton(text);
+        var button = flatButton(text);
         button.setFont(font(17, Font.BOLD).deriveFont(Map.of(TextAttribute.UNDERLINE, TextAttribute.UNDERLINE_ON)));
         button.setForeground(color);
         button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         button.setContentAreaFilled(false);
+        button.setOpaque(false);
         button.setBorderPainted(false);
         button.setPreferredSize(new Dimension(button.getPreferredSize().width, 48));
         return button;
+    }
+
+    private static final class FlatButtonUI extends BasicButtonUI {
+        @Override
+        public void update(Graphics graphics, JComponent component) {
+            if (component.isEnabled() || !component.isOpaque()) {
+                super.update(graphics, component);
+                return;
+            }
+            graphics.setColor(DISABLED_BACKGROUND);
+            graphics.fillRect(0, 0, component.getWidth(), component.getHeight());
+            paint(graphics, component);
+        }
+
+        @Override
+        protected void paintText(Graphics graphics, AbstractButton button, Rectangle textRect, String text) {
+            if (button.isEnabled()) {
+                super.paintText(graphics, button, textRect, text);
+                return;
+            }
+            var brush = smooth(graphics);
+            brush.setColor(DISABLED_TEXT);
+            int baseline = textRect.y + brush.getFontMetrics().getAscent();
+            BasicGraphicsUtils.drawStringUnderlineCharAt(button, brush, text, button.getDisplayedMnemonicIndex(),
+                    textRect.x, baseline);
+            brush.dispose();
+        }
     }
 
     static JTextField loginField(String hint) {
@@ -185,7 +236,7 @@ final class SwingStyle {
                 TitledBorder.LEADING, TitledBorder.TOP, font(13, Font.PLAIN), MUTED);
         field.setBorder(BorderFactory.createCompoundBorder(outline,
                 BorderFactory.createEmptyBorder(0, 10, 0, 10)));
-        field.setPreferredSize(new Dimension(400, 56));
+        field.setPreferredSize(new Dimension(500, 56));
         field.setMaximumSize(new Dimension(Integer.MAX_VALUE, 56));
         return field;
     }
