@@ -21,6 +21,9 @@ import java.util.function.Consumer;
 import static ui.swing.SwingStyle.*;
 
 final class WorkspacePanel extends JPanel {
+    private static final int SIDEBAR_WIDTH = 280;
+    private static final int SIDEBAR_PADDING = 24;
+
     enum Page {
         FORECAST("Прогноз пенсии"),
         OWN_APPLICATIONS("Мои заявления"),
@@ -31,6 +34,7 @@ final class WorkspacePanel extends JPanel {
         RESPONSES("Отклики"),
         ADMIN_HOME("Админ-панель"),
         ALL_APPLICATIONS("Пенсионные заявления"),
+        MODERATION("Модерация вакансий"),
         USERS("Пользователи");
 
         final String title;
@@ -43,7 +47,7 @@ final class WorkspacePanel extends JPanel {
             return switch (role) {
                 case CLIENT -> List.of(FORECAST, OWN_APPLICATIONS, HISTORY, JOBS, NOTICES);
                 case EMPLOYER -> List.of(EMPLOYER_JOBS, RESPONSES);
-                case ADMIN -> List.of(ADMIN_HOME, ALL_APPLICATIONS, USERS);
+                case ADMIN -> List.of(ADMIN_HOME, ALL_APPLICATIONS, MODERATION, USERS);
             };
         }
     }
@@ -57,8 +61,10 @@ final class WorkspacePanel extends JPanel {
     private final ForecastPanel forecast;
     private final PensionCasesPanel cases;
     private final MarketPanel market;
-    private final RecordTable<UserProfile> users = new RecordTable<>(new String[]{"Почта", "Имя", "Роль"},
-            row -> new Object[]{row.login(), row.fullName(), roleTitle(row.role())});
+    private final RecordTable<UserProfile> users = new RecordTable<>(new String[]{"Почта", "Имя", "Роль", "Статус"},
+            row -> new Object[]{row.login(), row.fullName(), roleTitle(row.role()),
+                    row.deleted() ? "Удалена" : "Активна"});
+    private final JButton deleteUser = button("Удалить аккаунт", false);
     private static final DateTimeFormatter NOTICE_DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
             .withZone(ZoneId.systemDefault());
     private final RecordTable<PensionNotice> notices = new RecordTable<>(
@@ -78,17 +84,47 @@ final class WorkspacePanel extends JPanel {
         forecast = new ForecastPanel(changeType, run);
         cases = new PensionCasesPanel(identity.role() == Role.ADMIN, run);
         market = new MarketPanel(run);
+        deleteUser.setEnabled(false);
+        users.getSelectionModel().addListSelectionListener(event -> {
+            var row = users.selected();
+            deleteUser.setEnabled(row != null && !row.deleted() && row.role() != Role.ADMIN);
+        });
+        deleteUser.addActionListener(event -> {
+            var row = users.selected();
+            if (row == null || row.deleted() || row.role() == Role.ADMIN) return;
+            var prompt = new JTextArea("Удалить учётную запись " + row.login()
+                    + "? Вход станет недоступен. История заявлений и откликов сохранится.");
+            prompt.setEditable(false);
+            prompt.setLineWrap(true);
+            prompt.setWrapStyleWord(true);
+            prompt.setOpaque(false);
+            prompt.setColumns(36);
+            if (JOptionPane.showConfirmDialog(this, prompt, "Удаление учётной записи",
+                    JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.OK_OPTION) {
+                run.accept(client -> client.deleteUser(row.id()));
+            }
+        });
         setBackground(BACKGROUND);
         setBorder(BorderFactory.createEmptyBorder(32, 40, 32, 40));
 
-        var side = card(new BorderLayout(0, 24), Color.WHITE, 24);
-        side.setPreferredSize(new Dimension(280, 0));
+        var side = card(new BorderLayout(0, 24), Color.WHITE, SIDEBAR_PADDING);
         var navigation = transparent(null);
         navigation.setLayout(new BoxLayout(navigation, BoxLayout.Y_AXIS));
-        var name = label(identity.fullName(), 23, Font.BOLD, TEXT);
-        name.putClientProperty("html.disable", true);
-        name.setToolTipText(identity.fullName());
-        name.setMaximumSize(new Dimension(232, name.getPreferredSize().height));
+        var name = new JTextArea(identity.fullName());
+        name.setEditable(false);
+        name.setFocusable(false);
+        name.setOpaque(false);
+        name.setLineWrap(true);
+        name.setWrapStyleWord(true);
+        name.setFont(font(23, Font.BOLD));
+        name.setForeground(TEXT);
+        name.setBorder(null);
+        name.setAlignmentX(LEFT_ALIGNMENT);
+        int nameWidth = SIDEBAR_WIDTH - 2 * SIDEBAR_PADDING;
+        name.setSize(nameWidth, Short.MAX_VALUE);
+        var nameSize = new Dimension(nameWidth, name.getPreferredSize().height);
+        name.setPreferredSize(nameSize);
+        name.setMaximumSize(nameSize);
         navigation.add(name);
         navigation.add(Box.createVerticalStrut(6));
         navigation.add(label(roleTitle(identity.role()), 17, Font.PLAIN, MUTED));
@@ -97,7 +133,7 @@ final class WorkspacePanel extends JPanel {
         for (var page : Page.forRole(identity.role())) {
             var entry = navigationButton(page.title);
             entry.setAlignmentX(LEFT_ALIGNMENT);
-            entry.setMaximumSize(new Dimension(Integer.MAX_VALUE, 52));
+            entry.setMaximumSize(new Dimension(Integer.MAX_VALUE, entry.getPreferredSize().height));
             entry.addActionListener(event -> select.accept(page));
             navigation.add(entry);
             navigation.add(Box.createVerticalStrut(8));
@@ -135,8 +171,9 @@ final class WorkspacePanel extends JPanel {
             case ADMIN_HOME -> admin();
             case HISTORY -> employment;
             case NOTICES -> noticeCard();
-            case JOBS -> market.vacancies(false);
-            case EMPLOYER_JOBS -> market.vacancies(true);
+            case JOBS -> market.vacancies(Role.CLIENT);
+            case EMPLOYER_JOBS -> market.vacancies(Role.EMPLOYER);
+            case MODERATION -> market.vacancies(Role.ADMIN);
             case RESPONSES -> market.responses();
             case USERS -> accounts();
         };
@@ -208,6 +245,11 @@ final class WorkspacePanel extends JPanel {
         status.setText(vacancies.isEmpty() ? "Вакансий пока нет." : " ");
     }
 
+    void showModerationQueue(List<Vacancy> vacancies) {
+        market.showVacancies(vacancies);
+        status.setText(vacancies.isEmpty() ? "Вакансий на модерации пока нет." : " ");
+    }
+
     void showResponses(List<VacancyResponse> responses) {
         market.showResponses(responses);
         status.setText(responses.isEmpty() ? "Откликов пока нет." : " ");
@@ -277,8 +319,9 @@ final class WorkspacePanel extends JPanel {
         usersSearch.setText("");
         users.showRecords(List.of());
         var result = card(new BorderLayout(0, 16), Color.WHITE, 24);
-        var controls = transparent(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        var controls = transparent(new FlowLayout(FlowLayout.LEFT, 8, 0));
         controls.add(usersSearch);
+        controls.add(deleteUser);
         result.add(controls, BorderLayout.NORTH);
         var scroll = new JScrollPane(users);
         scroll.setBorder(null);

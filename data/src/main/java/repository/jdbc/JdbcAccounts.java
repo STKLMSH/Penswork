@@ -19,7 +19,8 @@ public final class JdbcAccounts {
 
     public Optional<Account> findByEmail(String email) {
         try (var connection = database.open(); var query = connection.prepareStatement("""
-                SELECT id, login, role_code, password_hash, full_name FROM users WHERE email = ?
+                SELECT id, login, role_code, password_hash, full_name FROM users
+                WHERE email = ? AND deleted_at IS NULL
                 """)) {
             query.setString(1, email);
             try (var row = query.executeQuery()) {
@@ -37,7 +38,7 @@ public final class JdbcAccounts {
 
     public boolean setPasswordHash(String login, String hash) {
         try (var connection = database.open(); var update = connection.prepareStatement("""
-                UPDATE users SET password_hash = ? WHERE login = ?
+                UPDATE users SET password_hash = ? WHERE login = ? AND deleted_at IS NULL
                 """)) {
             update.setString(1, hash);
             update.setString(2, login);
@@ -98,15 +99,44 @@ public final class JdbcAccounts {
 
     public List<UserProfile> listProfiles() {
         try (var connection = database.open(); var statement = connection.prepareStatement("""
-                SELECT email, full_name, role_code FROM users ORDER BY full_name, email
+                SELECT id, email, full_name, role_code, deleted_at IS NOT NULL FROM users
+                ORDER BY deleted_at IS NOT NULL, full_name, email
                 """); var rows = statement.executeQuery()) {
             var profiles = new ArrayList<UserProfile>();
             while (rows.next()) {
-                profiles.add(new UserProfile(rows.getString(1), rows.getString(2), Role.valueOf(rows.getString(3))));
+                profiles.add(new UserProfile(rows.getLong(1), rows.getString(2), rows.getString(3),
+                        Role.valueOf(rows.getString(4)), rows.getBoolean(5)));
             }
             return List.copyOf(profiles);
         } catch (SQLException error) {
             throw Database.failure("не удалось загрузить пользователей", error);
+        }
+    }
+
+    public boolean isActive(long id) {
+        try (var connection = database.open(); var query = connection.prepareStatement("""
+                SELECT 1 FROM users WHERE id = ? AND deleted_at IS NULL
+                """)) {
+            query.setLong(1, id);
+            try (var row = query.executeQuery()) {
+                return row.next();
+            }
+        } catch (SQLException error) {
+            throw Database.failure("не удалось проверить состояние учётной записи", error);
+        }
+    }
+
+    public void delete(long id) {
+        try (var connection = database.open(); var update = connection.prepareStatement("""
+                UPDATE users SET deleted_at = clock_timestamp(), password_hash = NULL
+                WHERE id = ? AND deleted_at IS NULL AND role_code <> 'ADMIN'
+                """)) {
+            update.setLong(1, id);
+            if (update.executeUpdate() == 0) {
+                throw new BusinessRuleException("Учётную запись нельзя удалить или она уже удалена");
+            }
+        } catch (SQLException error) {
+            throw Database.failure("не удалось удалить учётную запись", error);
         }
     }
 

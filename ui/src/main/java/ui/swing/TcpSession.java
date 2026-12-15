@@ -101,6 +101,22 @@ final class TcpSession implements AutoCloseable {
         return list("ADMIN_USERS", UserProfile.class);
     }
 
+    void deleteUser(long id) throws IOException {
+        actionOn("ADMIN_DELETE_USER", id);
+    }
+
+    List<Vacancy> moderationQueue() throws IOException {
+        return list("ADMIN_VACANCIES", Vacancy.class);
+    }
+
+    void approveVacancy(long id) throws IOException {
+        actionOn("ADMIN_APPROVE_VACANCY", id);
+    }
+
+    void rejectVacancy(long id, String reason) throws IOException {
+        send(Map.of("action", "ADMIN_REJECT_VACANCY", "id", id, "reason", reason));
+    }
+
     void submitPension(PensionType type) throws IOException {
         send(Map.of("action", "PENSION_SUBMIT", "pensionType", type));
     }

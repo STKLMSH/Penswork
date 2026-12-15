@@ -19,6 +19,7 @@ CREATE TABLE users (
     role_code text NOT NULL REFERENCES roles (code),
     password_hash text,
     email text NOT NULL,
+    deleted_at timestamptz,
     CONSTRAINT users_email_key UNIQUE (email),
     CONSTRAINT users_email_normalized CHECK (
         email = lower(btrim(email)) AND email ~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'
@@ -132,10 +133,15 @@ CREATE TABLE vacancies (
        CHECK (work_mode IN ('ONSITE', 'REMOTE', 'HYBRID')),
     salary_min numeric(14, 2) CHECK (salary_min >= 0),
     salary_max numeric(14, 2) CHECK (salary_max >= 0),
-    publication_status text NOT NULL DEFAULT 'DRAFT'
-       CHECK (publication_status IN ('DRAFT', 'PUBLISHED', 'HIDDEN')),
+    publication_status text NOT NULL DEFAULT 'DRAFT',
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-    CHECK (salary_min <= salary_max)
+    rejection_reason text,
+    CHECK (salary_min <= salary_max),
+    CONSTRAINT vacancies_publication_status_check
+        CHECK (publication_status IN ('DRAFT', 'PENDING', 'PUBLISHED', 'HIDDEN', 'REJECTED')),
+    CONSTRAINT vacancies_rejection_reason_check
+        CHECK ((publication_status = 'REJECTED') = (rejection_reason IS NOT NULL)
+            AND (rejection_reason IS NULL OR char_length(btrim(rejection_reason)) BETWEEN 1 AND 500))
 );
 
 CREATE INDEX vacancies_by_employer ON vacancies (employer_id);

@@ -31,6 +31,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.LongFunction;
+import java.util.function.LongPredicate;
 import java.util.stream.Collectors;
 
 final class RequestHandler {
@@ -38,17 +39,19 @@ final class RequestHandler {
     private final Function<String, Optional<Account>> accounts;
     private final LongFunction<Client> clientLoader;
     private final JdbcAccounts accountStore;
+    private final LongPredicate activeAccount;
     private final JdbcPeople people;
     private final JdbcVacancies vacancies;
     private final LongFunction<List<PensionNotice>> notices;
 
     RequestHandler(PensAppService service, Function<String, Optional<Account>> accounts,
                    LongFunction<Client> clientLoader, JdbcAccounts accountStore, JdbcPeople people,
-                   JdbcVacancies vacancies, LongFunction<List<PensionNotice>> notices) {
+                   JdbcVacancies vacancies, LongFunction<List<PensionNotice>> notices, LongPredicate activeAccount) {
         this.service = service;
         this.accounts = accounts;
         this.clientLoader = clientLoader;
         this.accountStore = accountStore;
+        this.activeAccount = activeAccount;
         this.people = people;
         this.vacancies = vacancies;
         this.notices = notices;
@@ -106,9 +109,9 @@ final class RequestHandler {
             case "EMPLOYER_VACANCIES" -> withRole(session, Role.EMPLOYER, user -> Response.ok(vacancies.owned(user.id())));
             case "VACANCY_CREATE" -> withRole(session, Role.EMPLOYER, user -> createVacancy(user.id(), request.vacancy()));
             case "VACANCY_PUBLISH", "VACANCY_HIDE" -> withRole(session, Role.EMPLOYER, user -> {
-                boolean publish = request.action().equals("VACANCY_PUBLISH");
-                vacancies.setPublication(user.id(), id(request), publish);
-                return Response.ok(publish ? "PUBLISHED" : "HIDDEN");
+                boolean submitForReview = request.action().equals("VACANCY_PUBLISH");
+                vacancies.setPublication(user.id(), id(request), submitForReview);
+                return Response.ok(submitForReview ? "PENDING" : "HIDDEN");
             });
             case "VACANCY_RESPONSES" -> withRole(session, Role.EMPLOYER, user -> Response.ok(vacancies.responses(user.id())));
             case "VACANCY_ACCEPT", "VACANCY_REJECT" -> withRole(session, Role.EMPLOYER, user -> {
@@ -117,6 +120,17 @@ final class RequestHandler {
                 return Response.ok(accept ? "ACCEPTED" : "REJECTED");
             });
             case "ADMIN_USERS" -> withRole(session, Role.ADMIN, user -> Response.ok(accountStore.listProfiles()));
+            case "ADMIN_DELETE_USER" -> withRole(session, Role.ADMIN, user -> {
+                accountStore.delete(id(request));
+                return Response.ok("DELETED");
+            });
+            case "ADMIN_VACANCIES" -> withRole(session, Role.ADMIN, user -> Response.ok(vacancies.forModeration()));
+            case "ADMIN_APPROVE_VACANCY", "ADMIN_REJECT_VACANCY" -> withRole(session, Role.ADMIN, user -> {
+                boolean approve = request.action().equals("ADMIN_APPROVE_VACANCY");
+                String reason = approve ? null : text(request.reason(), "Укажите причину отказа", 500);
+                vacancies.moderate(id(request), reason);
+                return Response.ok(approve ? "PUBLISHED" : "REJECTED");
+            });
             case "ADMIN_DASHBOARD" -> withRole(session, Role.ADMIN, user -> Response.ok(vacancies.dashboard()));
             default -> Response.error("UNKNOWN_ACTION", "Действие не поддерживается");
         };
@@ -235,7 +249,8 @@ final class RequestHandler {
 
     private Response withRole(Session session, Role role, Function<SessionUser, Response> action) {
         var user = session.user;
-        if (user == null) {
+        if (user == null || !activeAccount.test(user.id())) {
+            session.user = null;
             return Response.error("AUTH_REQUIRED", "Войдите в систему");
         }
         if (user.role() != role) {

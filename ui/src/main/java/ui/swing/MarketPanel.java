@@ -5,6 +5,7 @@ import model.Portal.ResponseStatus;
 import model.Portal.Vacancy;
 import model.Portal.VacancyResponse;
 import model.Portal.WorkMode;
+import model.Role;
 
 import javax.swing.*;
 import java.awt.BorderLayout;
@@ -26,8 +27,10 @@ final class MarketPanel {
             new Object[]{reply.applicant(), reply.vacancy(), response(reply.status())});
     private final JTextArea details = new JTextArea(5, 24);
     private final JButton create = button("Добавить вакансию", true);
-    private final JButton publish = button("Опубликовать", true);
+    private final JButton publish = button("На модерацию", true);
     private final JButton hide = button("Скрыть", false);
+    private final JButton approveVacancy = button("Одобрить", true);
+    private final JButton rejectVacancy = button("Отклонить", false);
     private final JButton apply = button("Откликнуться", true);
     private final JButton accept = button("Принять", true);
     private final JButton reject = button("Отклонить", false);
@@ -59,6 +62,18 @@ final class MarketPanel {
         });
         publish.addActionListener(event -> onVacancy(run, true));
         hide.addActionListener(event -> onVacancy(run, false));
+        approveVacancy.addActionListener(event -> {
+            var vacancy = jobs.selected();
+            if (vacancy != null) run.accept(client -> client.approveVacancy(vacancy.id()));
+        });
+        rejectVacancy.addActionListener(event -> {
+            var vacancy = jobs.selected();
+            if (vacancy == null) return;
+            String reason = JOptionPane.showInputDialog(rejectVacancy, "Укажите причину отказа");
+            if (reason != null && !reason.isBlank()) {
+                run.accept(client -> client.rejectVacancy(vacancy.id(), reason));
+            }
+        });
         apply.addActionListener(event -> {
             var value = jobs.selected();
             if (value != null) run.accept(client -> client.applyForVacancy(value.id()));
@@ -71,20 +86,27 @@ final class MarketPanel {
         updateReplySelection();
     }
 
-    JPanel vacancies(boolean employer) {
+    JPanel vacancies(Role role) {
         jobSearch.setText("");
         workModes.setSelectedIndex(0);
         jobs.showRecords(List.of());
         updateVacancySelection();
         var actions = transparent(new FlowLayout(FlowLayout.LEFT, 8, 0));
         actions.add(jobSearch);
-        if (employer) {
-            actions.add(create);
-            actions.add(publish);
-            actions.add(hide);
-        } else {
-            actions.add(workModes);
-            actions.add(apply);
+        switch (role) {
+            case EMPLOYER -> {
+                actions.add(create);
+                actions.add(publish);
+                actions.add(hide);
+            }
+            case CLIENT -> {
+                actions.add(workModes);
+                actions.add(apply);
+            }
+            case ADMIN -> {
+                actions.add(approveVacancy);
+                actions.add(rejectVacancy);
+            }
         }
         var result = display(jobs, actions);
         var detailScroll = new JScrollPane(details);
@@ -129,11 +151,19 @@ final class MarketPanel {
 
     private void updateVacancySelection() {
         var vacancy = jobs.selected();
-        publish.setEnabled(vacancy != null && vacancy.publication() != Publication.PUBLISHED);
-        hide.setEnabled(vacancy != null && vacancy.publication() == Publication.PUBLISHED);
+        var state = vacancy == null ? null : vacancy.publication();
+        publish.setEnabled(state == Publication.DRAFT || state == Publication.HIDDEN || state == Publication.REJECTED);
+        hide.setEnabled(state == Publication.PUBLISHED || state == Publication.PENDING);
+        approveVacancy.setEnabled(state == Publication.PENDING);
+        rejectVacancy.setEnabled(state == Publication.PENDING);
         apply.setEnabled(vacancy != null && vacancy.myResponse() == null);
-        details.setText(vacancy == null ? "" : vacancy.title() + "\n" + workModes.getItemAt(vacancy.workMode().ordinal() + 1)
-                + " · " + employmentType(vacancy) + "\n\n" + vacancy.description());
+        String description = vacancy == null ? "" : vacancy.title() + "\n"
+                + workModes.getItemAt(vacancy.workMode().ordinal() + 1)
+                + " · " + employmentType(vacancy) + "\n\n" + vacancy.description();
+        if (vacancy != null && vacancy.rejectionReason() != null) {
+            description += "\n\nПричина отказа — " + vacancy.rejectionReason();
+        }
+        details.setText(description);
         details.setCaretPosition(0);
     }
 
@@ -165,8 +195,10 @@ final class MarketPanel {
     private static String publication(Publication state) {
         return switch (state) {
             case DRAFT -> "Черновик";
+            case PENDING -> "На модерации";
             case PUBLISHED -> "Опубликована";
             case HIDDEN -> "Скрыта";
+            case REJECTED -> "Отклонена";
         };
     }
 

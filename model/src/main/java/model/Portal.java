@@ -10,7 +10,7 @@ public final class Portal {
 
     public enum EmploymentType { FULL_TIME, PART_TIME, FLEXIBLE }
     public enum WorkMode { ONSITE, REMOTE, HYBRID }
-    public enum Publication { DRAFT, PUBLISHED, HIDDEN }
+    public enum Publication { DRAFT, PENDING, PUBLISHED, HIDDEN, REJECTED }
     public enum ResponseStatus { SUBMITTED, ACCEPTED, REJECTED }
 
     public record Registration(String email, String firstName, String lastName, Role role,
@@ -29,13 +29,13 @@ public final class Portal {
 
     public record Vacancy(long id, String title, String organization, String city, String description,
                           EmploymentType employmentType, WorkMode workMode, Publication publication,
-                          long responses, ResponseStatus myResponse) {
+                          long responses, ResponseStatus myResponse, String rejectionReason) {
     }
 
     public record VacancyResponse(long id, String applicant, String vacancy, ResponseStatus status) {
     }
 
-    public record UserProfile(String login, String fullName, Role role) {
+    public record UserProfile(long id, String login, String fullName, Role role, boolean deleted) {
     }
 
     public record PensionStats(PensionType pensionType, AppStatus status, long count) {

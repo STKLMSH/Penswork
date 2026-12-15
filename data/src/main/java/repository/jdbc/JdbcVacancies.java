@@ -11,7 +11,7 @@ public final class JdbcVacancies {
     private static final String VACANCY_COLUMNS = """
             SELECT v.id, v.title, p.organization_name, v.city, v.description, v.employment_type,
                    v.work_mode, v.publication_status,
-                   (SELECT count(*) FROM vacancy_applications r WHERE r.vacancy_id = v.id),
+                   (SELECT count(*) FROM vacancy_applications r WHERE r.vacancy_id = v.id), v.rejection_reason,
             """;
     private final Database database;
 
@@ -23,6 +23,7 @@ public final class JdbcVacancies {
         return list(VACANCY_COLUMNS + """
                 a.status
                 FROM vacancies v JOIN employer_profiles p ON p.user_id = v.employer_id
+                JOIN users u ON u.id = v.employer_id AND u.deleted_at IS NULL
                 LEFT JOIN vacancy_applications a ON a.vacancy_id = v.id AND a.applicant_id = ?
                 WHERE v.publication_status = 'PUBLISHED' ORDER BY v.id DESC
                 """, applicantId);
@@ -36,17 +37,26 @@ public final class JdbcVacancies {
                 """, employerId);
     }
 
-    private List<Vacancy> list(String sql, long userId) {
+    public List<Vacancy> forModeration() {
+        return list(VACANCY_COLUMNS + """
+                NULL
+                FROM vacancies v JOIN employer_profiles p ON p.user_id = v.employer_id
+                JOIN users u ON u.id = v.employer_id AND u.deleted_at IS NULL
+                WHERE v.publication_status = 'PENDING' ORDER BY v.id
+                """, null);
+    }
+
+    private List<Vacancy> list(String sql, Long userId) {
         try (var connection = database.open(); var statement = connection.prepareStatement(sql)) {
-            statement.setLong(1, userId);
+            if (userId != null) statement.setLong(1, userId);
             try (var rows = statement.executeQuery()) {
                 var result = new ArrayList<Vacancy>();
                 while (rows.next()) {
-                    String status = rows.getString(10);
+                    String status = rows.getString(11);
                     result.add(new Vacancy(rows.getLong(1), rows.getString(2), rows.getString(3),
                             rows.getString(4), rows.getString(5), EmploymentType.valueOf(rows.getString(6)),
                             WorkMode.valueOf(rows.getString(7)), Publication.valueOf(rows.getString(8)),
-                            rows.getLong(9), status == null ? null : ResponseStatus.valueOf(status)));
+                            rows.getLong(9), status == null ? null : ResponseStatus.valueOf(status), rows.getString(10)));
                 }
                 return List.copyOf(result);
             }
@@ -72,19 +82,19 @@ public final class JdbcVacancies {
         }
     }
 
-    public void setPublication(long employerId, long vacancyId, boolean publish) {
-        var target = publish ? Publication.PUBLISHED : Publication.HIDDEN;
+    public void setPublication(long employerId, long vacancyId, boolean submitForReview) {
+        var target = submitForReview ? Publication.PENDING : Publication.HIDDEN;
         try (var connection = database.open(); var statement = connection.prepareStatement("""
-                UPDATE vacancies SET publication_status = ?
+                UPDATE vacancies SET publication_status = ?, rejection_reason = NULL
                 WHERE id = ? AND employer_id = ? AND
-                  ((? AND publication_status IN ('DRAFT', 'HIDDEN'))
-                  OR (NOT ? AND publication_status = 'PUBLISHED'))
+                  ((? AND publication_status IN ('DRAFT', 'HIDDEN', 'REJECTED'))
+                  OR (NOT ? AND publication_status IN ('PENDING', 'PUBLISHED')))
                 """)) {
             statement.setString(1, target.name());
             statement.setLong(2, vacancyId);
             statement.setLong(3, employerId);
-            statement.setBoolean(4, publish);
-            statement.setBoolean(5, publish);
+            statement.setBoolean(4, submitForReview);
+            statement.setBoolean(5, submitForReview);
             if (statement.executeUpdate() == 0) {
                 throw new BusinessRuleException("Вакансия недоступна или её статус уже изменился");
             }
@@ -93,11 +103,32 @@ public final class JdbcVacancies {
         }
     }
 
+    public void moderate(long vacancyId, String rejectionReason) {
+        var target = rejectionReason == null ? Publication.PUBLISHED : Publication.REJECTED;
+        try (var connection = database.open(); var statement = connection.prepareStatement("""
+                UPDATE vacancies v SET publication_status = ?, rejection_reason = ?
+                FROM users u
+                WHERE v.id = ? AND v.publication_status = 'PENDING'
+                  AND u.id = v.employer_id AND u.deleted_at IS NULL
+                """)) {
+            statement.setString(1, target.name());
+            statement.setString(2, rejectionReason);
+            statement.setLong(3, vacancyId);
+            if (statement.executeUpdate() == 0) {
+                throw new BusinessRuleException("Вакансия больше не находится на модерации");
+            }
+        } catch (SQLException error) {
+            throw Database.failure("не удалось рассмотреть вакансию", error);
+        }
+    }
+
     public void apply(long applicantId, long vacancyId) {
         try (var connection = database.open(); var statement = connection.prepareStatement("""
                 INSERT INTO vacancy_applications (vacancy_id, applicant_id)
-                SELECT id, ? FROM vacancies WHERE id = ? AND publication_status = 'PUBLISHED'
-                FOR UPDATE
+                SELECT v.id, ? FROM vacancies v
+                JOIN users u ON u.id = v.employer_id AND u.deleted_at IS NULL
+                WHERE v.id = ? AND v.publication_status = 'PUBLISHED'
+                FOR UPDATE OF v
                 ON CONFLICT (vacancy_id, applicant_id) DO NOTHING
                 """)) {
             statement.setLong(1, applicantId);
@@ -152,7 +183,7 @@ public final class JdbcVacancies {
 
     public Dashboard dashboard() {
         try (var connection = database.open(); var statement = connection.prepareStatement("""
-                SELECT (SELECT count(*) FROM users),
+                SELECT (SELECT count(*) FROM users WHERE deleted_at IS NULL),
                        (SELECT count(*) FROM pension_applications),
                        (SELECT count(*) FROM vacancies)
                 """); var row = statement.executeQuery()) {

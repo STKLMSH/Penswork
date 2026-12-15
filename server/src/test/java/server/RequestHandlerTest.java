@@ -135,6 +135,6 @@ class RequestHandlerTest {
                                       LongFunction<Client> clientLoader) {
         var database = new Database("jdbc:postgresql://127.0.0.1:1/penswork", "unused", "unused");
         return new RequestHandler(service, accounts, clientLoader, new JdbcAccounts(database),
-                new JdbcPeople(database), new JdbcVacancies(database), id -> List.of());
+                new JdbcPeople(database), new JdbcVacancies(database), id -> List.of(), id -> true);
     }
 }

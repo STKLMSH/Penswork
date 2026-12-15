@@ -5,16 +5,11 @@ import model.Portal.Registration;
 import ui.swing.WorkspacePanel.Page;
 
 import javax.swing.JFrame;
-import javax.swing.JLabel;
 import javax.swing.JPanel;
-import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
-import javax.swing.Timer;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
-import java.awt.Color;
 import java.awt.Dimension;
-import java.awt.Font;
 import java.awt.GraphicsEnvironment;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
@@ -27,11 +22,8 @@ import java.util.function.Consumer;
 
 final class PensworkWindow extends JFrame {
     private static final String AUTH = "auth";
-    private static final String WELCOME = "welcome";
     private static final String WORKSPACE = "workspace";
     private static final int HEARTBEAT_SECONDS = 4;
-    private static final int WELCOME_HOLD_MS = 1000;
-    private static final int WELCOME_FADE_MS = 1000;
 
     private final String host;
     private final int port;
@@ -39,7 +31,6 @@ final class PensworkWindow extends JFrame {
     private final JPanel root = new JPanel(cards);
     private final AuthPanel auth = new AuthPanel(this::login, this::register);
     private final JPanel workspaceHost = new JPanel(new BorderLayout());
-    private final JLabel greeting = SwingStyle.label("", 48, Font.PLAIN, Color.BLACK);
     private final ScheduledExecutorService network = Executors.newSingleThreadScheduledExecutor(task -> {
         var thread = new Thread(task, "penswork-swing-network");
         thread.setDaemon(true);
@@ -61,13 +52,7 @@ final class PensworkWindow extends JFrame {
         this.host = host;
         this.port = port;
 
-        var welcome = new JPanel(new BorderLayout());
-        welcome.setBackground(Color.WHITE);
-        greeting.setHorizontalAlignment(SwingConstants.CENTER);
-        greeting.putClientProperty("html.disable", true);
-        welcome.add(greeting);
         root.add(auth, AUTH);
-        root.add(welcome, WELCOME);
         root.add(workspaceHost, WORKSPACE);
         setContentPane(root);
 
@@ -99,7 +84,7 @@ final class PensworkWindow extends JFrame {
                 var identity = connection.login(username, password);
                 SwingUtilities.invokeLater(() -> {
                     if (isSession(token)) {
-                        welcome(identity, token);
+                        openWorkspace(identity);
                     }
                 });
             } catch (TcpSession.ServerError error) {
@@ -138,29 +123,6 @@ final class PensworkWindow extends JFrame {
         });
     }
 
-    private void welcome(TcpSession.Identity identity, long token) {
-        greeting.setText("Добро пожаловать, " + identity.fullName());
-        greeting.setForeground(Color.BLACK);
-        cards.show(root, WELCOME);
-        long started = System.nanoTime();
-        var animation = new Timer(16, event -> {
-            var timer = (Timer) event.getSource();
-            if (!isSession(token)) {
-                timer.stop();
-                return;
-            }
-            long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
-            if (elapsed >= WELCOME_HOLD_MS + WELCOME_FADE_MS) {
-                timer.stop();
-                openWorkspace(identity);
-            } else if (elapsed >= WELCOME_HOLD_MS) {
-                int shade = (int) (255 * (elapsed - WELCOME_HOLD_MS) / WELCOME_FADE_MS);
-                greeting.setForeground(new Color(shade, shade, shade));
-            }
-        });
-        animation.start();
-    }
-
     private void openWorkspace(TcpSession.Identity identity) {
         pensionType = PensionType.STANDARD;
         workspace = new WorkspacePanel(identity, this::showPage, type -> {
@@ -192,6 +154,7 @@ final class PensworkWindow extends JFrame {
             case USERS -> load(TcpSession::users, WorkspacePanel::showUsers);
             case JOBS -> load(client -> client.vacancies(false), WorkspacePanel::showVacancies);
             case EMPLOYER_JOBS -> load(client -> client.vacancies(true), WorkspacePanel::showVacancies);
+            case MODERATION -> load(TcpSession::moderationQueue, WorkspacePanel::showModerationQueue);
             case RESPONSES -> load(TcpSession::vacancyResponses, WorkspacePanel::showResponses);
         }
     }

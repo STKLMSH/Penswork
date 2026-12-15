@@ -10,7 +10,8 @@ CLIENT, EMPLOYER, ADMIN = 'CLIENT', 'EMPLOYER', 'ADMIN'
 STANDARD, PREFERENTIAL = 'STANDARD', 'PREFERENTIAL'
 # --- Статус ---
 QUEUED, APPROVED, REJECTED = 'QUEUED', 'APPROVED', 'REJECTED'
-DRAFT, SUBMITTED, ACCEPTED = 'DRAFT', 'SUBMITTED', 'ACCEPTED'
+DRAFT, PENDING, PUBLISHED = 'DRAFT', 'PENDING', 'PUBLISHED'
+SUBMITTED, ACCEPTED = 'SUBMITTED', 'ACCEPTED'
 
 # --- Код ответа сервера ---
 OK = 'OK'
@@ -98,6 +99,8 @@ with session() as send:
     send('LOGIN', INVALID_CREDENTIALS, login=client['email'], password=WRONG_PASSWORD)
     login(send, client)
     send('ADMIN_USERS', FORBIDDEN)
+    send('ADMIN_DELETE_USER', FORBIDDEN, id=1)
+    send('ADMIN_VACANCIES', FORBIDDEN)
     send('PENSION_SUBMIT', CONFLICT, pensionType=STANDARD)
     assert send('EMPLOYMENT_HISTORY')['records'] == []
     assert send('FORECAST_TIMELINE', pensionType=STANDARD)['fixedSalary'] == []
@@ -167,7 +170,33 @@ with session() as send:
 
 with session() as send:
     login(send, employer)
-    send('VACANCY_PUBLISH', id=vacancy_id)
+    assert send('VACANCY_PUBLISH', id=vacancy_id) == PENDING
+    send('ADMIN_APPROVE_VACANCY', FORBIDDEN, id=vacancy_id)
+
+with session() as send:
+    login(send, client)
+    assert send('VACANCIES') == []
+    send('VACANCY_APPLY', CONFLICT, id=vacancy_id)
+
+with session() as send:
+    login(send, admin)
+    assert [row['id'] for row in send('ADMIN_VACANCIES')] == [vacancy_id]
+    send('ADMIN_REJECT_VACANCY', BAD_REQUEST, id=vacancy_id, reason=' ')
+    assert send('ADMIN_REJECT_VACANCY', id=vacancy_id, reason=REJECT_REASON) == REJECTED
+    assert send('ADMIN_VACANCIES') == []
+    send('ADMIN_APPROVE_VACANCY', CONFLICT, id=vacancy_id)
+
+with session() as send:
+    login(send, employer)
+    vacancy = send('EMPLOYER_VACANCIES')[0]
+    assert vacancy['publication'] == REJECTED and vacancy['rejectionReason'] == REJECT_REASON
+    assert send('VACANCY_PUBLISH', id=vacancy_id) == PENDING
+    assert send('EMPLOYER_VACANCIES')[0]['rejectionReason'] is None
+
+with session() as send:
+    login(send, admin)
+    assert send('ADMIN_APPROVE_VACANCY', id=vacancy_id) == PUBLISHED
+    send('ADMIN_APPROVE_VACANCY', CONFLICT, id=vacancy_id)
 
 with session() as send:
     login(send, client)
@@ -224,4 +253,34 @@ with session() as send:
     }
     assert len({row['eventId'] for row in notices}) == len(notices) == EXPECTED_NOTICES
 
-print('PostgreSQL / real TCP passed: registration, ACL, career input, timeline, approval, rejection, vacancy lifecycle and dashboard.')
+with session() as admin_send, session() as employer_send, session() as observer_send:
+    login(admin_send, admin)
+    login(employer_send, employer)
+    login(observer_send, other)
+    profiles = {row['login']: row for row in admin_send('ADMIN_USERS')}
+    admin_send('ADMIN_DELETE_USER', CONFLICT, id=profiles[admin['email']]['id'])
+
+    with session() as client_send:
+        login(client_send, client)
+        client_id = profiles[client['email']]['id']
+        assert admin_send('ADMIN_DELETE_USER', id=client_id) == 'DELETED'
+        client_send('PENSION_CASES', AUTH_REQUIRED)
+        client_send('LOGIN', INVALID_CREDENTIALS, login=client['email'], password=password)
+        admin_send('ADMIN_DELETE_USER', CONFLICT, id=client_id)
+
+    assert len(admin_send('PENSION_ADMIN_CASES')) == EXPECTED_APPLICATIONS
+    assert employer_send('VACANCY_RESPONSES')[0]['status'] == ACCEPTED
+    assert employer_send('VACANCY_PUBLISH', id=vacancy_id) == PENDING
+    assert admin_send('ADMIN_APPROVE_VACANCY', id=vacancy_id) == PUBLISHED
+    assert observer_send('VACANCIES')[0]['id'] == vacancy_id
+    assert admin_send('ADMIN_DELETE_USER', id=profiles[employer['email']]['id']) == 'DELETED'
+    assert observer_send('VACANCIES') == []
+    observer_send('VACANCY_APPLY', CONFLICT, id=vacancy_id)
+    employer_send('EMPLOYER_VACANCIES', AUTH_REQUIRED)
+    employer_send('LOGIN', INVALID_CREDENTIALS, login=employer['email'], password=password)
+    assert {row['login'] for row in admin_send('ADMIN_USERS') if row['deleted']} == {
+        client['email'], employer['email']
+    }
+    assert admin_send('ADMIN_DASHBOARD')['users'] == TOTAL_USERS - 2
+
+print('PostgreSQL / real TCP passed: registration, ACL, pension workflows, vacancy moderation and account deletion.')

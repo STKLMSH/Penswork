@@ -33,7 +33,7 @@ public final class ServerMain {
                     new DefaultCalculatorFactory(), notifications);
             var handler = new RequestHandler(service, accounts::findByEmail, people::loadClient,
                     accounts, people, new JdbcVacancies(database),
-                    userId -> notices.forApplicant(userId, !brokers.isEmpty()));
+                    userId -> notices.forApplicant(userId, !brokers.isEmpty()), accounts::isActive);
             try (var server = new TcpServer(port, handler)) {
                 System.out.printf("Penswork TCP запущен на %s:%d%n", TcpServer.HOST, server.port());
                 server.serve();
