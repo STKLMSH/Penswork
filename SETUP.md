@@ -14,13 +14,20 @@
 - Docker Desktop (для Kafka)
 
 ## 1. База данных
-Создайте базу и примените скрипты по порядку (PowerShell):
+Укажите пароль и каталог миграций (PowerShell):
 
 ```powershell
 $env:PGPASSWORD = "<пароль>"
-Get-ChildItem db\V*.sql | Sort-Object Name | ForEach-Object {
-    psql -U penswork -d penswork -v ON_ERROR_STOP=1 -f $_.FullName
-}
+$migrationDir = if (Test-Path .\db) { '.\db' } else { '.\data\src\main\resources\db\migration' }
+```
+
+Для новой базы выполните `V001_schema.sql`, затем при необходимости загрузите демонстрационные данные из `V002_demo.sql`
+
+```powershell
+psql -U penswork -d penswork -v ON_ERROR_STOP=1 -f (Join-Path $migrationDir 'V001_schema.sql')
+if ($LASTEXITCODE -ne 0) { throw "Ошибка создания схемы" }
+psql -U penswork -d penswork -v ON_ERROR_STOP=1 -f (Join-Path $migrationDir 'V002_demo.sql')
+if ($LASTEXITCODE -ne 0) { throw "Ошибка загрузки демонстрационных данных" }
 ```
 
 ## 2. Kafka
