@@ -69,7 +69,7 @@ class TcpServerTest {
         var service = new PensAppService(new InMemoryAppRep(), new DefaultCalculatorFactory(),
                 new TextAppNotifications((recipient, message) -> {
                 }));
-        return new RequestHandler(service, login -> Optional.empty(), id -> client);
+        return RequestHandlerTest.testHandler(service, login -> Optional.empty(), id -> client);
     }
 
     private Socket connect (TcpServer server) throws IOException {
