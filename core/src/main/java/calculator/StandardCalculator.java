@@ -27,8 +27,10 @@ public final class StandardCalculator implements ICalculator {
 
     @Override
     public PensForecast calculate(EmployHistory history) {
-        int years = history.getTotalYears();
-        BigDecimal averageSalary = history.getAverageMonthlySalary();
+        return calculate(history.getTotalYears(), history.getAverageMonthlySalary());
+    }
+
+    PensForecast calculate(int years, BigDecimal averageSalary) {
         if (years < minInsuranceYears) {
             return new PensForecast(years, averageSalary, BigDecimal.ZERO, BigDecimal.ZERO, false);
         }
