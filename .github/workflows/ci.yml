@@ -102,7 +102,7 @@ jobs:
           cp jars/server/target/*-standalone.jar release/penswork-server.jar
           cp data/src/main/resources/db/migration/*.sql release/db/
           cp compose.yaml release/compose.yaml
-          cp docs/run-windows.md release/README.md
+          cp SETUP.md release/README.md
           cd release
           zip -r ../Penswork-Windows.zip .
       - name: Publish the tagged release

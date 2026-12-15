@@ -1,7 +1,15 @@
-# запуск в Windows 10/11
+<div align="center">
+
+[**Обзор**](README.md) | [**Установка и запуск**](SETUP.md) | [**Архитектура**](ARCHITECTURE.md)
+
+</div>
+
+---
+
+# Запуск в Windows 10/11
 
 ## Что нужно
-- JDK 25 (`java -version`)
+- JDK 25
 - PostgreSQL 16 или новее
 - Docker Desktop (для Kafka)
 
