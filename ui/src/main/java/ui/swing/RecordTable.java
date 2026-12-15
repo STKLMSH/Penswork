@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
 
 import static ui.swing.SwingStyle.*;
 
-final class RecordTable<T> extends JTable {
+final class RecordTable<T> extends ContentTable {
     private final DefaultTableModel rows;
     private final TableRowSorter<DefaultTableModel> sorter;
     private final Function<T, Object[]> values;
@@ -43,12 +43,14 @@ final class RecordTable<T> extends JTable {
         var plain = new DefaultTableCellRenderer();
         plain.putClientProperty("html.disable", true);
         setDefaultRenderer(Object.class, plain);
+        fitColumns();
     }
 
     void showRecords(List<T> records) {
         rows.setRowCount(0);
         this.records = List.copyOf(records);
         this.records.forEach(value -> rows.addRow(values.apply(value)));
+        fitColumns();
         if (getRowCount() > 0) setRowSelectionInterval(0, 0);
     }
 

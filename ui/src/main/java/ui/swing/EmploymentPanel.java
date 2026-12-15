@@ -10,7 +10,6 @@ import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
-import javax.swing.JTable;
 import javax.swing.SwingWorker;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.table.DefaultTableCellRenderer;
@@ -36,6 +35,7 @@ final class EmploymentPanel extends JPanel {
             return false;
         }
     };
+    private final ContentTable table = new ContentTable();
     private EmploymentHistoryView current;
     private boolean saving;
 
@@ -47,7 +47,7 @@ final class EmploymentPanel extends JPanel {
 
         var records = card(new BorderLayout(0, 16), Color.WHITE, 24);
         records.add(label("Записи о работе", 24, Font.BOLD, TEXT), BorderLayout.NORTH);
-        var table = new JTable(rows);
+        table.setModel(rows);
         table.setRowHeight(44);
         table.setFillsViewportHeight(true);
         table.setShowVerticalLines(false);
@@ -58,12 +58,7 @@ final class EmploymentPanel extends JPanel {
         var plainText = new DefaultTableCellRenderer();
         plainText.putClientProperty("html.disable", true);
         table.setDefaultRenderer(Object.class, plainText);
-        int[] minimumWidths = {138, 155, 94, 160};
-        for (int i = 0; i < minimumWidths.length; i++) {
-            var column = table.getColumnModel().getColumn(i);
-            column.setMinWidth(minimumWidths[i]);
-            column.setPreferredWidth(minimumWidths[i]);
-        }
+        table.fitColumns();
         var scroll = new JScrollPane(table);
         scroll.setBorder(null);
         scroll.setPreferredSize(new Dimension(560, 230));
@@ -71,7 +66,6 @@ final class EmploymentPanel extends JPanel {
         add(records);
 
         var summary = card(new GridBagLayout(), TINT, 24);
-        summary.setPreferredSize(new Dimension(300, 204));
         var center = transparent(null);
         center.setLayout(new BoxLayout(center, BoxLayout.Y_AXIS));
         var caption = label("Страховой стаж", 20, Font.BOLD, TEXT);
@@ -80,7 +74,13 @@ final class EmploymentPanel extends JPanel {
         center.add(caption);
         center.add(Box.createVerticalStrut(12));
         center.add(duration);
-        summary.add(center);
+        var centeredSummary = transparent(new GridBagLayout());
+        centeredSummary.add(center);
+        var summarySize = transparent(new BorderLayout());
+        summarySize.add(Box.createHorizontalStrut(252), BorderLayout.NORTH);
+        summarySize.add(Box.createVerticalStrut(156), BorderLayout.WEST);
+        summarySize.add(centeredSummary);
+        summary.add(summarySize);
         var summaryColumn = transparent(new BorderLayout());
         summaryColumn.add(summary, BorderLayout.NORTH);
         add(summaryColumn, BorderLayout.EAST);
@@ -93,6 +93,7 @@ final class EmploymentPanel extends JPanel {
     void reset() {
         current = null;
         rows.setRowCount(0);
+        table.fitColumns();
         duration.setText("—");
         download.setEnabled(false);
     }
@@ -103,6 +104,7 @@ final class EmploymentPanel extends JPanel {
         for (var entry : history.records()) {
             rows.addRow(EmploymentPresentation.columns(entry).toArray());
         }
+        table.fitColumns();
         String elapsed = EmploymentPresentation.duration(history.insuranceMonths());
         duration.setFont(font(history.insuranceMonths() % 12 == 0 ? 46 : 26, Font.BOLD));
         duration.setText(elapsed);

@@ -22,6 +22,8 @@ final class PensionCasesPanel extends JPanel {
     private final JButton approve = button("Одобрить", true);
     private final JButton reject = button("Отклонить", false);
     private final JTextArea reason = new JTextArea(2, 30);
+    private final JScrollPane reasonScroll = new JScrollPane(reason, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED,
+            ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
 
     PensionCasesPanel(boolean admin, Consumer<WorkspaceAction> run) {
         super(new BorderLayout(0, 12));
@@ -80,7 +82,10 @@ final class PensionCasesPanel extends JPanel {
         reason.setFont(font(16, Font.PLAIN));
         reason.setForeground(MUTED);
         reason.setOpaque(false);
-        add(reason, BorderLayout.SOUTH);
+        reasonScroll.setBorder(null);
+        reasonScroll.setOpaque(false);
+        reasonScroll.getViewport().setOpaque(false);
+        add(reasonScroll, BorderLayout.SOUTH);
         table.getSelectionModel().addListSelectionListener(event -> updateSelection());
         updateSelection();
     }
@@ -104,6 +109,7 @@ final class PensionCasesPanel extends JPanel {
         reject.setEnabled(approve.isEnabled());
         reason.setText(selected == null || selected.rejectionReason() == null ? ""
                 : "Причина отказа — " + selected.rejectionReason());
-        reason.setVisible(!reason.getText().isEmpty());
+        reason.setCaretPosition(0);
+        reasonScroll.setVisible(!reason.getText().isEmpty());
     }
 }
