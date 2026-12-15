@@ -9,10 +9,14 @@ public final class Client extends User {
 
     public Client (long id, String login, String fullName, String number) {
         super (id, login, fullName);
-        if (number == null || !number.matches("[0-9A-Z]{14}")) {
-            throw new IllegalArgumentException("Неправильный идентификационный номер!");
+        if (!validPassportNumber(number)) {
+            throw new IllegalArgumentException("Некорректный номер паспорта");
         }
         this.number = number;
+    }
+
+    public static boolean validPassportNumber(String number) {
+        return number != null && number.matches("[A-Z]{2}[0-9]{7}|[0-9A-Z]{14}");
     }
 
     @Override
