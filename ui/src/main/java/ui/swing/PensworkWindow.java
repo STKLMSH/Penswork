@@ -30,8 +30,8 @@ final class PensworkWindow extends JFrame {
     private static final String WELCOME = "welcome";
     private static final String WORKSPACE = "workspace";
     private static final int HEARTBEAT_SECONDS = 4;
-    private static final int WELCOME_HOLD_MS = 850;
-    private static final int WELCOME_FADE_MS = 450;
+    private static final int WELCOME_HOLD_MS = 1000;
+    private static final int WELCOME_FADE_MS = 1000;
 
     private final String host;
     private final int port;

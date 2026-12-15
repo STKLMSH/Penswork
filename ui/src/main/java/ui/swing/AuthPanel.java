@@ -79,8 +79,8 @@ final class AuthPanel extends JPanel {
         form.add(caption);
         form.add(Box.createVerticalStrut(18));
         var options = transparent(new GridLayout(1, 2, 12, 0));
-        options.add(accountType("Физическое лицо", "person.png", Role.CLIENT));
-        options.add(accountType("Юридическое лицо", "company.png", Role.EMPLOYER));
+        options.add(accountType("Физическое лицо", "person.svg", Role.CLIENT));
+        options.add(accountType("Юридическое лицо", "company.svg", Role.EMPLOYER));
         options.setPreferredSize(new Dimension(400, 112));
         addField(form, options);
         var loginLink = link("Войти", PRIMARY);
@@ -174,7 +174,7 @@ final class AuthPanel extends JPanel {
         registrationError(" ");
         email.setText(address.strip());
         reset(null);
-        displayMessage("Аккаунт создан. Войдите в систему.", SUCCESS);
+        displayMessage("Аккаунт создан. Войдите в систему", SUCCESS);
     }
 
     void reset(String text) {
