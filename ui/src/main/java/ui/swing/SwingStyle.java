@@ -8,6 +8,12 @@ import javax.swing.JPanel;
 import javax.swing.JPasswordField;
 import javax.swing.JTextField;
 import javax.swing.UIManager;
+import javax.swing.SwingConstants;
+import javax.swing.border.Border;
+import javax.swing.border.TitledBorder;
+import javax.swing.plaf.basic.BasicButtonUI;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
 import java.awt.Color;
 import java.awt.Cursor;
 import java.awt.Dimension;
@@ -106,27 +112,51 @@ final class SwingStyle {
     }
 
     static JButton button(String text, boolean primary) {
-        var button = new JButton(text) {
-            @Override
-            protected void paintComponent(Graphics graphics) {
-                var brush = smooth(graphics);
-                var fill = isEnabled() ? getBackground() : BACKGROUND;
-                brush.setColor(getModel().isRollover() && isEnabled() ? fill.darker() : fill);
-                brush.fillRoundRect(0, 0, getWidth(), getHeight(), RADIUS * 2, RADIUS * 2);
-                brush.setColor(hasFocus() ? PRIMARY : BORDER);
-                brush.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, RADIUS * 2, RADIUS * 2);
-                brush.dispose();
-                super.paintComponent(graphics);
-            }
-        };
-        button.setFont(font(16, Font.BOLD));
+        var button = flatButton(text);
         button.setBackground(primary ? PRIMARY : Color.WHITE);
         button.setForeground(primary ? Color.WHITE : TEXT);
-        button.setContentAreaFilled(false);
-        button.setBorder(BorderFactory.createEmptyBorder(0, 16, 0, 16));
-        button.setFocusPainted(false);
+        button.setBorder(buttonBorder(primary ? PRIMARY : BORDER));
         button.setPreferredSize(new Dimension(button.getPreferredSize().width, 52));
+        button.addFocusListener(new FocusAdapter() {
+            @Override
+            public void focusGained(FocusEvent event) {
+                button.setBorder(buttonBorder(primary ? TEXT : PRIMARY));
+            }
+
+            @Override
+            public void focusLost(FocusEvent event) {
+                button.setBorder(buttonBorder(primary ? PRIMARY : BORDER));
+            }
+        });
         return button;
+    }
+
+    static JButton navigationButton(String text) {
+        var button = flatButton(text);
+        button.setBorder(BorderFactory.createEmptyBorder(0, 16, 0, 16));
+        button.setHorizontalAlignment(SwingConstants.LEFT);
+        button.setBackground(Color.WHITE);
+        button.setPreferredSize(new Dimension(button.getPreferredSize().width, 52));
+        button.getModel().addChangeListener(event -> {
+            var model = button.getModel();
+            button.setBackground(model.isSelected() || model.isRollover() ? TINT : Color.WHITE);
+        });
+        return button;
+    }
+
+    private static JButton flatButton(String text) {
+        var button = new JButton(text);
+        button.setUI(new BasicButtonUI());
+        button.setOpaque(true);
+        button.setFont(font(16, Font.BOLD));
+        button.setFocusPainted(false);
+        button.setRolloverEnabled(true);
+        return button;
+    }
+
+    private static Border buttonBorder(Color color) {
+        return BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(color),
+                BorderFactory.createEmptyBorder(0, 16, 0, 16));
     }
 
     static JButton link(String text, Color color) {
@@ -141,48 +171,23 @@ final class SwingStyle {
     }
 
     static JTextField loginField(String hint) {
-        var field = new JTextField() {
-            @Override
-            protected void paintComponent(Graphics graphics) {
-                super.paintComponent(graphics);
-                paintHint(this, graphics, hint);
-            }
-        };
-        return styleField(field, hint);
+        return styleField(new JTextField(), hint);
     }
 
     static JPasswordField passwordField(String hint) {
-        var field = new JPasswordField() {
-            @Override
-            protected void paintComponent(Graphics graphics) {
-                super.paintComponent(graphics);
-                paintHint(this, graphics, hint);
-            }
-        };
-        return styleField(field, hint);
+        return styleField(new JPasswordField(), hint);
     }
 
     private static <T extends JTextField> T styleField(T field, String hint) {
         field.getAccessibleContext().setAccessibleName(hint);
         field.setFont(font(18, Font.PLAIN));
-        field.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(BORDER, 1, true),
-                BorderFactory.createEmptyBorder(0, 14, 0, 14)));
+        var outline = BorderFactory.createTitledBorder(BorderFactory.createLineBorder(BORDER), hint,
+                TitledBorder.LEADING, TitledBorder.TOP, font(13, Font.PLAIN), MUTED);
+        field.setBorder(BorderFactory.createCompoundBorder(outline,
+                BorderFactory.createEmptyBorder(0, 10, 0, 10)));
         field.setPreferredSize(new Dimension(400, 56));
         field.setMaximumSize(new Dimension(Integer.MAX_VALUE, 56));
         return field;
-    }
-
-    private static void paintHint(JTextField field, Graphics graphics, String hint) {
-        if (field.getDocument().getLength() != 0) {
-            return;
-        }
-        var brush = smooth(graphics);
-        brush.setFont(field.getFont());
-        brush.setColor(MUTED);
-        var metrics = brush.getFontMetrics();
-        int baseline = (field.getHeight() - metrics.getHeight()) / 2 + metrics.getAscent();
-        brush.drawString(hint, field.getInsets().left, baseline);
-        brush.dispose();
     }
 
     static void fillRow(JComponent component) {

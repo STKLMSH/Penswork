@@ -1,12 +1,16 @@
 package ui.swing;
 
-import calculator.PensForecast;
+import calculator.ForecastTimeline;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.json.JsonMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import model.AppStatus;
+import model.EmploymentHistoryView;
 import model.PensionType;
 import model.Role;
+import model.Portal.*;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -16,12 +20,16 @@ import java.math.BigDecimal;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 final class TcpSession implements AutoCloseable {
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = JsonMapper.builder()
+            .addModule(new JavaTimeModule())
+            .build();
     private static final int CONNECT_TIMEOUT_MS = 3_000;
     private static final int READ_TIMEOUT_MS = 8_000;
 
@@ -51,17 +59,94 @@ final class TcpSession implements AutoCloseable {
         output = socket.getOutputStream();
     }
 
-    Identity login(String login, char[] password) throws IOException {
-        return JSON.treeToValue(send(new Request("LOGIN", null, login, password)), Identity.class);
+    Identity login(String email, char[] password) throws IOException {
+        return JSON.treeToValue(send(new Request("LOGIN", null, email, password)), Identity.class);
     }
 
-    PensForecast forecast(PensionType type) throws IOException {
-        return JSON.treeToValue(send(new Request("FORECAST", type, null, null)), PensForecast.class);
+    ForecastTimeline timeline(PensionType type) throws IOException {
+        return JSON.treeToValue(send(Map.of("action", "FORECAST_TIMELINE", "pensionType", type)),
+                ForecastTimeline.class);
+    }
+
+    void register(Registration registration, char[] password) throws IOException {
+        send(Map.of("action", "REGISTER", "registration", registration, "password", password));
+    }
+
+    EmploymentHistoryView employmentHistory() throws IOException {
+        return JSON.treeToValue(send(Request.action("EMPLOYMENT_HISTORY")), EmploymentHistoryView.class);
+    }
+
+    void addEmployment(EmploymentInput entry) throws IOException {
+        send(Map.of("action", "EMPLOYMENT_ADD", "employment", entry));
     }
 
     List<Application> applications(boolean admin) throws IOException {
-        var reply = send(Request.action(admin ? "ADMIN_APPLICATIONS" : "APPLICATIONS"));
-        return JSON.readerForListOf(Application.class).readValue(reply.traverse(JSON));
+        return list(admin ? "PENSION_ADMIN_CASES" : "PENSION_CASES", Application.class);
+    }
+
+    List<PensionStats> pensionStatistics() throws IOException {
+        return list("PENSION_STATISTICS", PensionStats.class);
+    }
+
+    List<PensionNotice> notices() throws IOException {
+        return list("PENSION_NOTICES", PensionNotice.class);
+    }
+
+    AdminOverview dashboard() throws IOException {
+        var counts = JSON.treeToValue(send(Request.action("ADMIN_DASHBOARD")), Dashboard.class);
+        return new AdminOverview(counts, applications(true));
+    }
+
+    List<UserProfile> users() throws IOException {
+        return list("ADMIN_USERS", UserProfile.class);
+    }
+
+    void submitPension(PensionType type) throws IOException {
+        send(Map.of("action", "PENSION_SUBMIT", "pensionType", type));
+    }
+
+    void startReview(long id) throws IOException {
+        actionOn("PENSION_START_REVIEW", id);
+    }
+
+    void approvePension(long id) throws IOException {
+        actionOn("PENSION_APPROVE", id);
+    }
+
+    void rejectPension(long id, String reason) throws IOException {
+        send(Map.of("action", "PENSION_REJECT", "id", id, "reason", reason));
+    }
+
+    List<Vacancy> vacancies(boolean employer) throws IOException {
+        return list(employer ? "EMPLOYER_VACANCIES" : "VACANCIES", Vacancy.class);
+    }
+
+    List<VacancyResponse> vacancyResponses() throws IOException {
+        return list("VACANCY_RESPONSES", VacancyResponse.class);
+    }
+
+    void createVacancy(VacancyInput vacancy) throws IOException {
+        send(Map.of("action", "VACANCY_CREATE", "vacancy", vacancy));
+    }
+
+    void setPublication(long id, boolean publish) throws IOException {
+        actionOn(publish ? "VACANCY_PUBLISH" : "VACANCY_HIDE", id);
+    }
+
+    void applyForVacancy(long id) throws IOException {
+        actionOn("VACANCY_APPLY", id);
+    }
+
+    void decideResponse(long id, boolean accepted) throws IOException {
+        actionOn(accepted ? "VACANCY_ACCEPT" : "VACANCY_REJECT", id);
+    }
+
+    private void actionOn(String action, long id) throws IOException {
+        send(Map.of("action", action, "id", id));
+    }
+
+    private <T> List<T> list(String action, Class<T> type) throws IOException {
+        return JSON.readerForListOf(type).readValue(send(Request.action(action)).traverse(JSON));
     }
 
     void ping() throws IOException {
@@ -72,16 +157,14 @@ final class TcpSession implements AutoCloseable {
         send(Request.action("LOGOUT"));
     }
 
-    private JsonNode send(Request request) throws IOException {
+    private JsonNode send(Object request) throws IOException {
         byte[] frame = JSON.writeValueAsBytes(request);
         try {
             output.write(frame);
             output.write('\n');
             output.flush();
         } finally {
-            if (request.password() != null) {
-                Arrays.fill(frame, (byte) 0);
-            }
+            Arrays.fill(frame, (byte) 0);
         }
 
         String line = input.readLine();
@@ -116,14 +199,19 @@ final class TcpSession implements AutoCloseable {
     private record Reply(boolean ok, String code, String message, JsonNode data) {
     }
 
-    record Identity(String login, Role role) {
+    record Identity(String login, Role role, String fullName) {
         Identity {
             Objects.requireNonNull(login);
             Objects.requireNonNull(role);
+            if (fullName == null || fullName.isBlank()) fullName = login;
         }
     }
 
-    record Application(long id, PensionType pensionType, AppStatus status, BigDecimal assignedAmount) {
+    record Application(long id, String applicant, PensionType pensionType, AppStatus status,
+                       LocalDateTime createdAt, BigDecimal assignedAmount, String rejectionReason) {
+    }
+
+    record AdminOverview(Dashboard counts, List<Application> cases) {
     }
 
     static final class ServerError extends IOException {

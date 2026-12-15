@@ -1,19 +1,21 @@
 package ui.swing;
 
-import calculator.PensForecast;
-import model.AppStatus;
+import calculator.ForecastTimeline;
+import model.EmploymentHistoryView;
 import model.PensionType;
+import model.Portal.PensionNotice;
+import model.Portal.PensionStats;
+import model.Portal.UserProfile;
+import model.Portal.Vacancy;
+import model.Portal.VacancyResponse;
 import model.Role;
 
 import javax.swing.*;
-import javax.swing.table.DefaultTableCellRenderer;
-import javax.swing.table.DefaultTableModel;
 import java.awt.*;
-import java.math.BigDecimal;
-import java.text.NumberFormat;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.EnumMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.function.Consumer;
 
 import static ui.swing.SwingStyle.*;
@@ -23,6 +25,7 @@ final class WorkspacePanel extends JPanel {
         FORECAST("Прогноз пенсии"),
         OWN_APPLICATIONS("Мои заявления"),
         HISTORY("Трудовая книжка"),
+        NOTICES("Уведомления"),
         JOBS("Вакансии"),
         EMPLOYER_JOBS("Мои вакансии"),
         RESPONSES("Отклики"),
@@ -38,27 +41,43 @@ final class WorkspacePanel extends JPanel {
 
         static List<Page> forRole(Role role) {
             return switch (role) {
-                case CLIENT -> List.of(FORECAST, OWN_APPLICATIONS, HISTORY, JOBS);
+                case CLIENT -> List.of(FORECAST, OWN_APPLICATIONS, HISTORY, JOBS, NOTICES);
                 case EMPLOYER -> List.of(EMPLOYER_JOBS, RESPONSES);
                 case ADMIN -> List.of(ADMIN_HOME, ALL_APPLICATIONS, USERS);
             };
         }
     }
 
-    private static final Locale BELARUSIAN = Locale.forLanguageTag("ru-BY");
     private final JPanel content = transparent(new BorderLayout(0, 24));
     private final JLabel status = label(" ", 16, Font.PLAIN, MUTED);
-    private final JLabel amount = label("—", 51, Font.BOLD, PRIMARY);
-    private final JLabel total = label("—", 46, Font.BOLD, PRIMARY);
-    private final ApplicationsTable table = new ApplicationsTable();
+    private final JLabel usersCount = label("—", 46, Font.BOLD, PRIMARY);
+    private final JLabel pensionsCount = label("—", 46, Font.BOLD, PRIMARY);
+    private final JLabel vacanciesCount = label("—", 46, Font.BOLD, PRIMARY);
+    private final EmploymentPanel employment = new EmploymentPanel();
+    private final ForecastPanel forecast;
+    private final PensionCasesPanel cases;
+    private final MarketPanel market;
+    private final RecordTable<UserProfile> users = new RecordTable<>(new String[]{"Почта", "Имя", "Роль"},
+            row -> new Object[]{row.login(), row.fullName(), roleTitle(row.role())});
+    private static final DateTimeFormatter NOTICE_DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
+            .withZone(ZoneId.systemDefault());
+    private final RecordTable<PensionNotice> notices = new RecordTable<>(
+            new String[]{"Получено", "Заявление", "Решение", "Подробности"},
+            row -> new Object[]{NOTICE_DATE.format(row.changedAt()), "№" + row.applicationId(),
+                    row.status().getTitle(), row.amount() == null ? row.reason() : ForecastPanel.money(row.amount()) + " BYN"});
+    private final JTextField usersSearch = users.search();
     private final EnumMap<Page, JButton> menu = new EnumMap<>(Page.class);
-    private final Consumer<PensionType> changeType;
-    private Page selected;
+    private final Consumer<WorkspaceAction> run;
+    private final Runnable statistics;
 
     WorkspacePanel(TcpSession.Identity identity, Consumer<Page> select, Consumer<PensionType> changeType,
-                   Runnable logout) {
+                   Runnable logout, Consumer<WorkspaceAction> run, Runnable statistics) {
         super(new BorderLayout(32, 0));
-        this.changeType = changeType;
+        this.run = run;
+        this.statistics = statistics;
+        forecast = new ForecastPanel(changeType, run);
+        cases = new PensionCasesPanel(identity.role() == Role.ADMIN, run);
+        market = new MarketPanel(run);
         setBackground(BACKGROUND);
         setBorder(BorderFactory.createEmptyBorder(32, 40, 32, 40));
 
@@ -66,18 +85,17 @@ final class WorkspacePanel extends JPanel {
         side.setPreferredSize(new Dimension(280, 0));
         var navigation = transparent(null);
         navigation.setLayout(new BoxLayout(navigation, BoxLayout.Y_AXIS));
-        var name = label(identity.login(), 23, Font.BOLD, TEXT);
-        name.setToolTipText(identity.login());
+        var name = label(identity.fullName(), 23, Font.BOLD, TEXT);
+        name.putClientProperty("html.disable", true);
+        name.setToolTipText(identity.fullName());
         name.setMaximumSize(new Dimension(232, name.getPreferredSize().height));
         navigation.add(name);
         navigation.add(Box.createVerticalStrut(6));
-        navigation.add(label(identity.role() == Role.CLIENT ? "Соискатель" : identity.role().getTitle(),
-                17, Font.PLAIN, MUTED));
+        navigation.add(label(roleTitle(identity.role()), 17, Font.PLAIN, MUTED));
         navigation.add(Box.createVerticalStrut(24));
 
         for (var page : Page.forRole(identity.role())) {
-            var entry = button(page.title, false);
-            entry.setHorizontalAlignment(SwingConstants.LEFT);
+            var entry = navigationButton(page.title);
             entry.setAlignmentX(LEFT_ALIGNMENT);
             entry.setMaximumSize(new Dimension(Integer.MAX_VALUE, 52));
             entry.addActionListener(event -> select.accept(page));
@@ -102,22 +120,50 @@ final class WorkspacePanel extends JPanel {
     }
 
     void show(Page page, PensionType type) {
-        selected = page;
-        menu.forEach((item, button) -> button.setBackground(item == page ? TINT : Color.WHITE));
+        menu.forEach((item, button) -> button.setSelected(item == page));
         content.removeAll();
-        content.add(label(page.title, 40, Font.BOLD, TEXT), BorderLayout.NORTH);
+        content.add(heading(page), BorderLayout.NORTH);
         status.setForeground(MUTED);
         status.setText(" ");
         var body = switch (page) {
-            case FORECAST -> forecast(type);
-            case OWN_APPLICATIONS, ALL_APPLICATIONS -> applications();
+            case FORECAST -> {
+                forecast.reset(type);
+                yield forecast;
+            }
+            case OWN_APPLICATIONS -> applicationCard("Список заявлений", false);
+            case ALL_APPLICATIONS -> applicationCard("Список заявлений", true);
             case ADMIN_HOME -> admin();
-            case HISTORY, JOBS, EMPLOYER_JOBS, RESPONSES, USERS -> emptyPage();
+            case HISTORY -> employment;
+            case NOTICES -> noticeCard();
+            case JOBS -> market.vacancies(false);
+            case EMPLOYER_JOBS -> market.vacancies(true);
+            case RESPONSES -> market.responses();
+            case USERS -> accounts();
         };
-        content.add(body, BorderLayout.CENTER);
+        var top = transparent(new BorderLayout());
+        top.add(body, BorderLayout.NORTH);
+        content.add(top);
         content.add(status, BorderLayout.SOUTH);
         content.revalidate();
         content.repaint();
+    }
+
+    private JComponent heading(Page page) {
+        var title = label(page.title, 40, Font.BOLD, TEXT);
+        if (page != Page.HISTORY) return title;
+        employment.reset();
+        var heading = transparent(new BorderLayout(16, 0));
+        var actions = transparent(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        var add = button("Добавить запись", false);
+        add.addActionListener(event -> {
+            var input = WorkspaceDialogs.employment(add);
+            if (input != null) run.accept(client -> client.addEmployment(input));
+        });
+        actions.add(add);
+        actions.add(employment.downloadButton());
+        heading.add(title);
+        heading.add(actions, BorderLayout.EAST);
+        return heading;
     }
 
     void loading() {
@@ -125,146 +171,132 @@ final class WorkspacePanel extends JPanel {
         status.setText("Загружаем данные…");
     }
 
+    void saving() {
+        status.setForeground(MUTED);
+        status.setText("Сохраняем изменения…");
+    }
+
     void showError(String text) {
         status.setForeground(PROBLEM);
         status.setText(text);
     }
 
-    void showForecast(PensForecast value) {
-        amount.setText(value.eligible() ? money(value.monthlyAmount()) + " BYN" : "—");
-        status.setText(value.eligible() ? " " : "Пока недостаточно стажа для расчёта этой пенсии.");
+    void showForecast(ForecastTimeline data) {
+        forecast.showTimeline(data);
+        status.setText(data.current().eligible() ? " " : "Пока недостаточно стажа для расчёта этой пенсии.");
     }
 
-    void showApplications(List<TcpSession.Application> rows) {
-        table.replace(rows);
-        total.setText(Integer.toString(rows.size()));
+    void showEmploymentHistory(EmploymentHistoryView history) {
+        employment.showHistory(history);
+        status.setText(history.records().isEmpty() ? "Записей о работе пока нет." : " ");
+    }
+
+    void showApplications(List<TcpSession.Application> applications) {
+        cases.showCases(applications);
+        status.setText(applications.isEmpty() ? "Заявлений пока нет." : " ");
+    }
+
+    void showDashboard(TcpSession.AdminOverview data) {
+        usersCount.setText(Long.toString(data.counts().users()));
+        pensionsCount.setText(Long.toString(data.counts().applications()));
+        vacanciesCount.setText(Long.toString(data.counts().vacancies()));
+        showApplications(data.cases());
+    }
+
+    void showVacancies(List<Vacancy> vacancies) {
+        market.showVacancies(vacancies);
+        status.setText(vacancies.isEmpty() ? "Вакансий пока нет." : " ");
+    }
+
+    void showResponses(List<VacancyResponse> responses) {
+        market.showResponses(responses);
+        status.setText(responses.isEmpty() ? "Откликов пока нет." : " ");
+    }
+
+    void showStatistics(List<PensionStats> rows) {
         status.setText(rows.isEmpty() ? "Заявлений пока нет." : " ");
+        if (rows.isEmpty()) return;
+        var table = new RecordTable<PensionStats>(new String[]{"Вид пенсии", "Статус", "Заявлений"},
+                row -> new Object[]{row.pensionType().getTitle(), row.status().getTitle(), row.count()});
+        table.showRecords(rows);
+        var scroll = new JScrollPane(table);
+        scroll.setPreferredSize(new Dimension(560, 260));
+        JOptionPane.showMessageDialog(this, scroll, "Сводка по заявлениям", JOptionPane.PLAIN_MESSAGE);
     }
 
-    private JPanel forecast(PensionType type) {
-        amount.setText("—");
-        var forecast = transparent(new BorderLayout(24, 24));
-        var parameters = column(Color.WHITE, 24);
-        parameters.add(label("Вид пенсии", 24, Font.BOLD, TEXT));
-        parameters.add(Box.createVerticalStrut(16));
-        var types = transparent(new FlowLayout(FlowLayout.LEFT, 12, 0));
-        for (var candidate : PensionType.values()) {
-            var option = button(candidate.getTitle(), candidate == type);
-            option.addActionListener(event -> changeType.accept(candidate));
-            types.add(option);
-        }
-        parameters.add(types);
+    void showNotices(List<PensionNotice> decisions) {
+        notices.showRecords(decisions);
+        status.setText(decisions.isEmpty() ? "Уведомлений пока нет." : " ");
+    }
 
-        var result = column(TINT, 24);
-        result.setPreferredSize(new Dimension(340, 140));
-        result.add(label("Расчётная пенсия", 19, Font.PLAIN, PRIMARY));
-        result.add(Box.createVerticalStrut(16));
-        result.add(amount);
+    private JPanel noticeCard() {
+        notices.showRecords(List.of());
+        var result = card(new BorderLayout(), Color.WHITE, 24);
+        var scroll = new JScrollPane(notices);
+        scroll.setBorder(null);
+        scroll.setPreferredSize(new Dimension(560, 310));
+        result.add(scroll);
+        return result;
+    }
 
-        forecast.add(parameters);
-        forecast.add(result, BorderLayout.EAST);
-        return atTop(forecast);
+    void showUsers(List<UserProfile> profiles) {
+        users.showRecords(profiles);
+        status.setText(" ");
     }
 
     private JPanel admin() {
-        total.setText("—");
+        usersCount.setText("—");
+        pensionsCount.setText("—");
+        vacanciesCount.setText("—");
         var summaries = transparent(new GridLayout(1, 3, 24, 0));
-        summaries.add(stat("Пользователи", label("—", 46, Font.BOLD, PRIMARY), Color.WHITE));
-        summaries.add(stat("Пенсионные заявления", total, TINT));
-        summaries.add(stat("Вакансии", label("—", 46, Font.BOLD, PRIMARY), Color.WHITE));
+        summaries.add(stat("Пользователи", usersCount, Color.WHITE));
+        summaries.add(stat("Пенсионные заявления", pensionsCount, TINT));
+        summaries.add(stat("Вакансии", vacanciesCount, Color.WHITE));
         var body = transparent(new BorderLayout(0, 24));
         body.add(summaries, BorderLayout.NORTH);
-        body.add(applications());
-        return atTop(body);
+        body.add(applicationCard("Пенсионные заявления", false));
+        return body;
     }
 
-    private JPanel applications() {
-        table.replace(List.of());
+    private JPanel applicationCard(String title, boolean showStatistics) {
+        cases.showCases(List.of());
         var wrapper = card(new BorderLayout(0, 16), Color.WHITE, 24);
-        String title = selected == Page.ADMIN_HOME ? "Пенсионные заявления" : "Список заявлений";
-        wrapper.add(label(title, 24, Font.BOLD, TEXT), BorderLayout.NORTH);
-        var scroll = new JScrollPane(table);
-        scroll.setBorder(null);
-        scroll.setPreferredSize(new Dimension(640, 274));
-        wrapper.add(scroll);
+        var heading = transparent(new BorderLayout(8, 0));
+        heading.add(label(title, 24, Font.BOLD, TEXT));
+        if (showStatistics) {
+            var summary = button("Сводка", false);
+            summary.addActionListener(event -> statistics.run());
+            heading.add(summary, BorderLayout.EAST);
+        }
+        wrapper.add(heading, BorderLayout.NORTH);
+        wrapper.add(cases);
         return wrapper;
     }
 
+    private JPanel accounts() {
+        usersSearch.setText("");
+        users.showRecords(List.of());
+        var result = card(new BorderLayout(0, 16), Color.WHITE, 24);
+        var controls = transparent(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        controls.add(usersSearch);
+        result.add(controls, BorderLayout.NORTH);
+        var scroll = new JScrollPane(users);
+        scroll.setBorder(null);
+        scroll.setPreferredSize(new Dimension(560, 310));
+        result.add(scroll);
+        return result;
+    }
+
     private static JPanel stat(String title, JLabel value, Color background) {
-        var tile = column(background, 24);
+        var tile = card(null, background, 24);
+        tile.setLayout(new BoxLayout(tile, BoxLayout.Y_AXIS));
         tile.add(label(title, 18, Font.BOLD, TEXT));
         tile.add(Box.createVerticalStrut(14));
         tile.add(value);
         return tile;
     }
 
-    private static JPanel emptyPage() {
-        var tile = card(new BorderLayout(), Color.WHITE, 24);
-        tile.add(label("Раздел пока недоступен на сервере", 18, Font.PLAIN, MUTED));
-        return atTop(tile);
-    }
-
-    private static JPanel column(Color color, int padding) {
-        var panel = card(null, color, padding);
-        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-        return panel;
-    }
-
-    private static JPanel atTop(JPanel panel) {
-        var wrapper = transparent(new BorderLayout());
-        wrapper.add(panel, BorderLayout.NORTH);
-        return wrapper;
-    }
-
-    private static String money(BigDecimal amount) {
-        var format = NumberFormat.getNumberInstance(BELARUSIAN);
-        format.setMinimumFractionDigits(2);
-        format.setMaximumFractionDigits(2);
-        return format.format(amount);
-    }
-
-    private static final class ApplicationsTable extends JTable {
-        private final DefaultTableModel rows = new DefaultTableModel(
-                new String[]{"Номер", "Вид пенсии", "Статус", "Назначено, BYN"}, 0) {
-            @Override
-            public boolean isCellEditable(int row, int column) {
-                return false;
-            }
-        };
-
-        ApplicationsTable() {
-            setModel(rows);
-            setRowHeight(40);
-            setFillsViewportHeight(true);
-            setSelectionBackground(TINT);
-            setSelectionForeground(TEXT);
-            setShowVerticalLines(false);
-            setGridColor(BORDER);
-            getTableHeader().setReorderingAllowed(false);
-            getColumnModel().getColumn(2).setCellRenderer(new DefaultTableCellRenderer() {
-                @Override
-                protected void setValue(Object value) {
-                    if (value instanceof AppStatus state) {
-                        setText(state == AppStatus.CHECK ? "На проверке" : state.getTitle());
-                        setForeground(switch (state) {
-                            case APPROVED -> SUCCESS;
-                            case REJECTED -> PROBLEM;
-                            case QUEUED, CHECK -> INTERMEDIATE;
-                            case CLOSED -> MUTED;
-                        });
-                    } else {
-                        super.setValue(value);
-                    }
-                }
-            });
-        }
-
-        void replace(List<TcpSession.Application> applications) {
-            rows.setRowCount(0);
-            for (var app : applications) {
-                rows.addRow(new Object[]{"№" + app.id(), app.pensionType().getTitle(), app.status(),
-                        app.assignedAmount() == null ? "—" : money(app.assignedAmount())});
-            }
-        }
+    private static String roleTitle(Role role) {
+        return role == Role.CLIENT ? "Соискатель" : role.getTitle();
     }
 }

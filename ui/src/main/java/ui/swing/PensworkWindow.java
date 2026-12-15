@@ -1,6 +1,7 @@
 package ui.swing;
 
 import model.PensionType;
+import model.Portal.Registration;
 import ui.swing.WorkspacePanel.Page;
 
 import javax.swing.JFrame;
@@ -36,7 +37,7 @@ final class PensworkWindow extends JFrame {
     private final int port;
     private final CardLayout cards = new CardLayout();
     private final JPanel root = new JPanel(cards);
-    private final AuthPanel auth = new AuthPanel(this::login);
+    private final AuthPanel auth = new AuthPanel(this::login, this::register);
     private final JPanel workspaceHost = new JPanel(new BorderLayout());
     private final JLabel greeting = SwingStyle.label("", 48, Font.PLAIN, Color.BLACK);
     private final ScheduledExecutorService network = Executors.newSingleThreadScheduledExecutor(task -> {
@@ -48,7 +49,9 @@ final class PensworkWindow extends JFrame {
     private long sessionVersion;
     private volatile long viewVersion;
     private boolean closed;
+    private boolean saving;
     private WorkspacePanel workspace;
+    private Page selectedPage;
     private PensionType pensionType = PensionType.STANDARD;
     private TcpSession connection;
     private long connectionVersion;
@@ -61,6 +64,7 @@ final class PensworkWindow extends JFrame {
         var welcome = new JPanel(new BorderLayout());
         welcome.setBackground(Color.WHITE);
         greeting.setHorizontalAlignment(SwingConstants.CENTER);
+        greeting.putClientProperty("html.disable", true);
         welcome.add(greeting);
         root.add(auth, AUTH);
         root.add(welcome, WELCOME);
@@ -70,7 +74,7 @@ final class PensworkWindow extends JFrame {
         var available = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
         setMinimumSize(new Dimension(Math.min(980, available.width), Math.min(640, available.height)));
         setSize(Math.min(1920, available.width), Math.min(1080, available.height));
-        setLocationRelativeTo(null);
+        setLocationByPlatform(true);
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         addWindowListener(new WindowAdapter() {
             @Override
@@ -110,8 +114,32 @@ final class PensworkWindow extends JFrame {
         });
     }
 
+    private void register(Registration registration, char[] password) {
+        long session = ++sessionVersion;
+        network.execute(() -> {
+            try (var client = TcpSession.connect(host, port)) {
+                client.register(registration, password);
+                SwingUtilities.invokeLater(() -> {
+                    if (isSession(session)) auth.registered(registration.email());
+                });
+            } catch (TcpSession.ServerError error) {
+                registrationError(session, error.getMessage());
+            } catch (IOException error) {
+                registrationError(session, "Не удалось связаться с сервером.");
+            } finally {
+                Arrays.fill(password, '\0');
+            }
+        });
+    }
+
+    private void registrationError(long session, String message) {
+        SwingUtilities.invokeLater(() -> {
+            if (isSession(session)) auth.registrationError(message);
+        });
+    }
+
     private void welcome(TcpSession.Identity identity, long token) {
-        greeting.setText("Добро пожаловать, " + identity.login());
+        greeting.setText("Добро пожаловать, " + identity.fullName());
         greeting.setForeground(Color.BLACK);
         cards.show(root, WELCOME);
         long started = System.nanoTime();
@@ -138,7 +166,7 @@ final class PensworkWindow extends JFrame {
         workspace = new WorkspacePanel(identity, this::showPage, type -> {
             pensionType = type;
             showPage(Page.FORECAST);
-        }, this::logout);
+        }, this::logout, this::perform, this::statistics);
         workspaceHost.removeAll();
         workspaceHost.add(workspace);
         cards.show(root, WORKSPACE);
@@ -147,18 +175,59 @@ final class PensworkWindow extends JFrame {
     }
 
     private void showPage(Page page) {
+        selectedPage = page;
         viewVersion++;
         workspace.show(page, pensionType);
         switch (page) {
             case FORECAST -> {
                 var requestedType = pensionType;
-                load(client -> client.forecast(requestedType), WorkspacePanel::showForecast);
+                load(client -> client.timeline(requestedType), WorkspacePanel::showForecast);
             }
+            case NOTICES -> load(TcpSession::notices, WorkspacePanel::showNotices);
+            case HISTORY -> load(TcpSession::employmentHistory, WorkspacePanel::showEmploymentHistory);
             case OWN_APPLICATIONS -> load(client -> client.applications(false), WorkspacePanel::showApplications);
-            case ALL_APPLICATIONS, ADMIN_HOME -> load(client -> client.applications(true),
+            case ALL_APPLICATIONS -> load(client -> client.applications(true),
                     WorkspacePanel::showApplications);
-            default -> { }
+            case ADMIN_HOME -> load(TcpSession::dashboard, WorkspacePanel::showDashboard);
+            case USERS -> load(TcpSession::users, WorkspacePanel::showUsers);
+            case JOBS -> load(client -> client.vacancies(false), WorkspacePanel::showVacancies);
+            case EMPLOYER_JOBS -> load(client -> client.vacancies(true), WorkspacePanel::showVacancies);
+            case RESPONSES -> load(TcpSession::vacancyResponses, WorkspacePanel::showResponses);
         }
+    }
+
+    private void statistics() {
+        load(TcpSession::pensionStatistics, WorkspacePanel::showStatistics);
+    }
+
+    private void perform(WorkspaceAction action) {
+        if (saving || workspace == null) return;
+        saving = true;
+        long session = sessionVersion;
+        workspace.saving();
+        network.execute(() -> {
+            if (connection == null || connectionVersion != session) return;
+            try {
+                action.run(connection);
+                SwingUtilities.invokeLater(() -> {
+                    if (!isSession(session)) return;
+                    saving = false;
+                    showPage(selectedPage);
+                });
+            } catch (TcpSession.ServerError error) {
+                if (error.requiresLogin()) {
+                    connectionLost(session);
+                } else {
+                    SwingUtilities.invokeLater(() -> {
+                        if (!isSession(session)) return;
+                        saving = false;
+                        workspace.showError(error.getMessage());
+                    });
+                }
+            } catch (IOException error) {
+                connectionLost(session);
+            }
+        });
     }
 
     private <T> void load(Request<T> request, PageResult<T> render) {
@@ -242,6 +311,7 @@ final class PensworkWindow extends JFrame {
         sessionVersion++;
         viewVersion++;
         workspace = null;
+        saving = false;
         workspaceHost.removeAll();
         auth.reset(message);
         cards.show(root, AUTH);
