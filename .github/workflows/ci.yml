@@ -1,0 +1,112 @@
+name: Penswork build
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - run: mvn -B clean verify
+      - uses: actions/upload-artifact@v4
+        with:
+          name: penswork-jars
+          path: |
+            ui/target/*-standalone.jar
+            server/target/*-standalone.jar
+          if-no-files-found: error
+
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: penswork
+          POSTGRES_USER: penswork
+          POSTGRES_PASSWORD: penswork-ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U penswork -d penswork"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGPASSWORD: penswork-ci
+      PENSWORK_DB_URL: jdbc:postgresql://127.0.0.1:5432/penswork
+      PENSWORK_DB_USER: penswork
+      PENSWORK_DB_PASSWORD: penswork-ci
+      PENSWORK_SERVER_PORT: 5050
+      PENSWORK_SETUP_LOGIN: admin
+      PENSWORK_SETUP_PASSWORD: penswork-ci-admin
+      PENSWORK_KAFKA_BOOTSTRAP: 127.0.0.1:9092
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: Start Kafka and prepare the database
+        run: |
+          docker compose up -d kafka
+          for script in data/src/main/resources/db/migration/*.sql; do
+            psql -h 127.0.0.1 -U penswork -d penswork -v ON_ERROR_STOP=1 -f "$script"
+          done
+      - name: Verify the TCP workflows
+        run: |
+          mvn -B -pl server -am package
+          server_jar=$(find server/target -name '*-standalone.jar' -print -quit)
+          java -cp "$server_jar" server.AccountSetupMain
+          java -jar "$server_jar" > server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..60}; do
+            if grep -Fq 'Penswork TCP запущен' server.log; then break; fi
+            if ! kill -0 "$server_pid" 2>/dev/null; then cat server.log; exit 1; fi
+            sleep 1
+          done
+          if ! python3 server/src/test/python/penswork_smoke.py; then
+            cat server.log
+            docker compose logs kafka
+            exit 1
+          fi
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [verify, integration]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: penswork-jars
+          path: jars
+      - name: Package the Windows release
+        run: |
+          mkdir -p release/db
+          cp jars/ui/target/*-standalone.jar release/penswork-client.jar
+          cp jars/server/target/*-standalone.jar release/penswork-server.jar
+          cp data/src/main/resources/db/migration/*.sql release/db/
+          cp compose.yaml release/compose.yaml
+          cp SETUP.md release/README.md
+          cd release
+          zip -r ../Penswork-Windows.zip .
+      - name: Publish the tagged release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: gh release create "$RELEASE_TAG" Penswork-Windows.zip --verify-tag --generate-notes
